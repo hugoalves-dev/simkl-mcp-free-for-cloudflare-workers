@@ -48,7 +48,7 @@
         }
       },
       "AllItemsExtendedQuery": {
-        "description": "Controls response richness. Omit for the default (summary fields only — status, counters, `last_watched` / `next_to_watch` markers, no episode arrays).\n\n- `simkl_ids_only` — smallest payload: just `ids.simkl` per item. Ideal for the deletion-reconciliation diff in continuous sync.\n- `ids_only` — same, plus external IDs (`imdb`, `tmdb`, `tvdb`, `mal`, …).\n- `full` — **required to get the per-episode `seasons[].episodes[]` arrays**; without it, `episode_watched_at` and `include_all_episodes` do nothing. Necessary but not always sufficient: on its own it loads episodes for `watching` / `hold` / `plantowatch` items only — `completed` and `dropped` additionally need `include_all_episodes`. The only extra *metadata* field it adds is `runtime`.\n- `full_anime_seasons` — like `full`, plus TVDB season/episode mapping on anime (`mapped_tvdb_seasons` at the show level, a `tvdb` block per episode).\n- `full_seasons_tmdb` — like `full`, plus each episode's numbers on TMDB in a `tmdb` block (`season`, `episode`), on TV shows and anime. A TV episode that has no TMDB numbers has no `tmdb` block; an anime episode that has none gets its `tvdb` block instead. Send these numbers back with `use_tmdb_seasons: true` on [`POST /sync/history`](/api-reference/simkl/add-to-history) and they mark the same episodes.\n\nValues can be combined with commas, for example `full_anime_seasons,full_seasons_tmdb` for both the `tvdb` and the `tmdb` block on anime episodes.\n\n**This endpoint does not return `overview`, `fanart`, `genres`, or `ratings` at any `extended` value** — it returns watch state plus a compact item stub (`title`, `poster`, `year`, `ids`, and `runtime` on `full`). For catalog metadata, call the detail endpoints ([`/movies/{id}`](/api-reference/simkl/get-movie), [`/tv/{id}`](/api-reference/simkl/get-tv-show), [`/anime/{id}`](/api-reference/simkl/get-anime)).\n\nLarge payload on `full` / `full_anime_seasons` / `full_seasons_tmdb` — pair with `date_from` for continuous sync. The one expected full-library use is a one-time episode baseline on first sync (see the [Sync guide → Phase 1](/guides/sync#phase-1-initial-sync)).",
+        "description": "Controls response richness. Omit for the default (summary fields only — status, counters, `last_watched` / `next_to_watch` markers, no episode arrays).\n\n- `simkl_ids_only` — smallest payload: just `ids.simkl` per item. Ideal for the deletion-reconciliation diff in continuous sync.\n- `ids_only` — same, plus external IDs (`imdb`, `tmdb`, `tvdb`, `mal`, …).\n- `full` — **required to get the per-episode `seasons[].episodes[]` arrays**; without it, `episode_watched_at` and `include_all_episodes` do nothing. Necessary but not always sufficient: on its own it loads episodes for `watching` / `hold` / `plantowatch` items only — `completed` and `dropped` additionally need `include_all_episodes`. The only extra *metadata* field it adds is `runtime`.\n- `full_anime_seasons` — like `full`, plus TVDB season/episode mapping on anime (`mapped_tvdb_seasons` at the show level, a `tvdb` block per episode).\n- `full_seasons_tmdb` — like `full`, plus each episode's numbers on TMDB in a `tmdb` block (`season`, `episode`), on TV shows and anime. A TV episode that has no TMDB numbers has no `tmdb` block; an anime episode that has none gets its `tvdb` block instead. Send these numbers back with `use_tmdb_seasons: true` on [`POST /sync/history`](/api-reference/simkl/add-to-history) and they mark the same episodes.\n\nValues can be combined with commas, for example `full_anime_seasons,full_seasons_tmdb` for both the `tvdb` and the `tmdb` block on anime episodes. With `full_seasons_tmdb` each show block also carries `ext_ids`: the other TMDB shows that hold part of the title, such as a revival TMDB lists on its own. An episode one of them lists has its `tmdb` numbers on that show.\n\n**This endpoint does not return `overview`, `fanart`, `genres`, or `ratings` at any `extended` value** — it returns watch state plus a compact item stub (`title`, `poster`, `year`, `ids`, and `runtime` on `full`). For catalog metadata, call the detail endpoints ([`/movies/{id}`](/api-reference/simkl/get-movie), [`/tv/{id}`](/api-reference/simkl/get-tv-show), [`/anime/{id}`](/api-reference/simkl/get-anime)).\n\nLarge payload on `full` / `full_anime_seasons` / `full_seasons_tmdb` — pair with `date_from` for continuous sync. The one expected full-library use is a one-time episode baseline on first sync (see the [Sync guide → Phase 1](/guides/sync#phase-1-initial-sync)).",
         "example": "full",
         "in": "query",
         "name": "extended",
@@ -2447,7 +2447,7 @@
                         ]
                       },
                       "tmdb": {
-                        "description": "The episode's season and episode numbers on TMDB. Present only with `extended=full_seasons_tmdb`, and only when the episode has TMDB numbers: a TV episode without them has no `tmdb` block, an anime episode without them gets `tvdb` instead.",
+                        "description": "The episode's season and episode numbers on TMDB. Present only with `extended=full_seasons_tmdb`, and only when the episode has TMDB numbers: a TV episode without them has no `tmdb` block, an anime episode without them gets `tvdb` instead. The numbers are on the TMDB show in the show block's `ids.tmdb`, unless its `ext_ids.tmdb` lists this episode: then they are on that entry's TMDB show (`ext_id`).",
                         "properties": {
                           "episode": {
                             "type": "integer"
@@ -2491,6 +2491,10 @@
           "show": {
             "description": "Present for `shows` and `anime` entries (mutually exclusive with `movie`).",
             "properties": {
+              "ext_ids": {
+                "$ref": "#/components/schemas/ExtIds",
+                "description": "Type 4 null — no part of this title is listed on its own on another site. See [Null and missing values](/conventions/null-values). Present only with `extended=full_seasons_tmdb`, and not with `ids_only` or `simkl_ids_only`. The same as `ext_ids` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`GET /anime/{id}`](/api-reference/simkl/get-anime): an episode's `tmdb` numbers are on the TMDB show of the entry that lists it, else on `ids.tmdb`."
+              },
               "ids": {
                 "additionalProperties": true,
                 "description": "Always includes `simkl` + `slug`. With `extended=ids_only` or higher, includes all external IDs Simkl has on file (imdb, tmdb, tvdb, mal, anidb, anilist, kitsu, etc.).",
@@ -2689,6 +2693,9 @@
               "string",
               "null"
             ]
+          },
+          "ext_ids": {
+            "$ref": "#/components/schemas/ExtIds"
           },
           "fanart": {
             "description": "Type 4 null — data not on file in that field's slot. See [Null and missing values](/conventions/null-values).",
@@ -2974,6 +2981,12 @@
               "integer",
               "null"
             ]
+          },
+          "total_specials": {
+            "description": "How many specials (season `0`) the title has, aired or not; `0` when it has none. Specials are not counted in `total_episodes`.",
+            "example": 18,
+            "minimum": 0,
+            "type": "integer"
           },
           "trailers": {
             "description": "Type 4 null — data not on file in that field's slot. See [Null and missing values](/conventions/null-values). **Order:** English-language videos first, then by source and name — **not** grouped by `type`, so filter on `type` rather than relying on position.",
@@ -3273,6 +3286,31 @@
           "title": {
             "type": "string"
           },
+          "tmdb": {
+            "description": "Type 4 null — no TMDB episode is linked to this episode, common for specials. See [Null and missing values](/conventions/null-values). The episode's season and number on TMDB. They are on the TMDB show in the title's `ids.tmdb`, unless the title's `ext_ids.tmdb` lists this episode: then they are on that entry's TMDB show.",
+            "example": {
+              "episode": 1,
+              "season": 1
+            },
+            "properties": {
+              "episode": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "season": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "season",
+              "episode"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "tvdb": {
             "description": "TVDB season/episode mapping for cross-referencing against TVDB-indexed catalogues. Omitted when no TVDB mapping is on file.",
             "properties": {
@@ -3294,7 +3332,8 @@
           "ids",
           "title",
           "type",
-          "ratings"
+          "ratings",
+          "tmdb"
         ],
         "type": "object"
       },
@@ -3458,6 +3497,15 @@
                 },
                 "poster": {
                   "description": "Type 4 null — data not on file in that field's slot. See [Null and missing values](/conventions/null-values).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "release_date": {
+                  "description": "Type 4 null — no release date on file. See [Null and missing values](/conventions/null-values). The title's first release or air date, `YYYY-MM-DD`. `year` is the year of the same date.",
+                  "example": "1974-12-20",
+                  "format": "date",
                   "type": [
                     "string",
                     "null"
@@ -5671,6 +5719,31 @@
             "description": "Episode title in the response language.",
             "type": "string"
           },
+          "tmdb": {
+            "description": "Type 4 null — no TMDB episode is linked to this episode, common for specials. See [Null and missing values](/conventions/null-values). The episode's season and number on TMDB. They are on the TMDB show in the title's `ids.tmdb`, unless the title's `ext_ids.tmdb` lists this episode: then they are on that entry's TMDB show.",
+            "example": {
+              "episode": 1,
+              "season": 1
+            },
+            "properties": {
+              "episode": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "season": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "season",
+              "episode"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
           "type": {
             "$ref": "#/components/schemas/EpisodeType"
           }
@@ -5679,7 +5752,8 @@
           "title",
           "type",
           "ids",
-          "ratings"
+          "ratings",
+          "tmdb"
         ],
         "type": "object"
       },
@@ -5738,6 +5812,259 @@
         "required": [
           "error",
           "code"
+        ],
+        "type": "object"
+      },
+      "ExtIds": {
+        "description": "Type 4 null — no part of this title is listed on its own on another site. See [Null and missing values](/conventions/null-values). Other TMDB shows and MyAnimeList entries that each hold part of this title, for example a revival TMDB lists as a separate show, or anime specials MyAnimeList lists as separate entries. `ids` keeps the title's main IDs. A key is present only when it has entries. An episode's `tmdb` numbers are on the TMDB show of the entry that lists the episode, else on the show in `ids.tmdb`; an anime movie's `ids.tmdb` is a TMDB movie, so every TMDB show its episodes belong to is listed here.",
+        "example": {
+          "tmdb": [
+            {
+              "episodes": null,
+              "ext_episodes": null,
+              "ext_id": "74321",
+              "ext_seasons": [
+                [
+                  1,
+                  3
+                ]
+              ],
+              "seasons": [
+                [
+                  9,
+                  11
+                ]
+              ]
+            },
+            {
+              "episodes": [
+                12
+              ],
+              "ext_episodes": [
+                1
+              ],
+              "ext_id": "74321",
+              "ext_seasons": [
+                0
+              ],
+              "seasons": [
+                0
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "mal": {
+            "description": "MyAnimeList entries. Anime only.",
+            "example": [
+              {
+                "episodes": [
+                  1
+                ],
+                "ext_episodes": [
+                  1
+                ],
+                "ext_id": "762",
+                "ext_seasons": null,
+                "seasons": [
+                  0
+                ]
+              },
+              {
+                "episodes": [
+                  2
+                ],
+                "ext_episodes": [
+                  1
+                ],
+                "ext_id": "38810",
+                "ext_seasons": null,
+                "seasons": [
+                  0
+                ]
+              }
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ExtIdsEntry"
+            },
+            "type": "array"
+          },
+          "tmdb": {
+            "description": "TMDB TV shows. Will & Grace's 2017 revival, seasons 9-11 on Simkl, is TMDB show 74321 with seasons 1-3.",
+            "example": [
+              {
+                "episodes": null,
+                "ext_episodes": null,
+                "ext_id": "74321",
+                "ext_seasons": [
+                  [
+                    1,
+                    3
+                  ]
+                ],
+                "seasons": [
+                  [
+                    9,
+                    11
+                  ]
+                ]
+              },
+              {
+                "episodes": [
+                  12
+                ],
+                "ext_episodes": [
+                  1
+                ],
+                "ext_id": "74321",
+                "ext_seasons": [
+                  0
+                ],
+                "seasons": [
+                  0
+                ]
+              }
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ExtIdsEntry"
+            },
+            "type": "array"
+          }
+        },
+        "type": [
+          "object",
+          "null"
+        ]
+      },
+      "ExtIdsEntry": {
+        "description": "A part of this title that the other site lists under `ext_id`. The lists pair up by position: the first item of `seasons` goes with the first of `ext_seasons`, the first of `episodes` with the first of `ext_episodes`, and so on. When `episodes` is `null` the entry maps whole seasons; otherwise `seasons` holds the one season those episodes are in.",
+        "example": {
+          "episodes": null,
+          "ext_episodes": null,
+          "ext_id": "74321",
+          "ext_seasons": [
+            [
+              1,
+              3
+            ]
+          ],
+          "seasons": [
+            [
+              9,
+              11
+            ]
+          ]
+        },
+        "properties": {
+          "episodes": {
+            "description": "Type 4 null — the entry maps whole seasons. See [Null and missing values](/conventions/null-values). Simkl episode numbers in that season.",
+            "items": {
+              "description": "A number, or a `[first, last]` range that includes both ends.",
+              "oneOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "items": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ext_episodes": {
+            "description": "Type 4 null — the entry maps whole seasons. See [Null and missing values](/conventions/null-values). The other site's episode numbers.",
+            "items": {
+              "description": "A number, or a `[first, last]` range that includes both ends.",
+              "oneOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "items": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ext_id": {
+            "description": "The other site's ID: a TMDB TV show ID under `tmdb`, a MyAnimeList anime ID under `mal`.",
+            "example": "74321",
+            "type": "string"
+          },
+          "ext_seasons": {
+            "description": "Type 4 null — MyAnimeList has no seasons. See [Null and missing values](/conventions/null-values). The other site's season numbers.",
+            "items": {
+              "description": "A number, or a `[first, last]` range that includes both ends.",
+              "oneOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "items": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "seasons": {
+            "description": "Simkl season numbers. `0` is specials; on anime, `1` is the regular episodes.",
+            "items": {
+              "description": "A number, or a `[first, last]` range that includes both ends.",
+              "oneOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "items": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ext_id",
+          "seasons",
+          "episodes",
+          "ext_seasons",
+          "ext_episodes"
         ],
         "type": "object"
       },
@@ -8980,6 +9307,9 @@
               "null"
             ]
           },
+          "ext_ids": {
+            "$ref": "#/components/schemas/ExtIds"
+          },
           "fanart": {
             "description": "Type 4 null — data not on file in that field's slot. See [Null and missing values](/conventions/null-values).",
             "type": [
@@ -9171,6 +9501,12 @@
               "integer",
               "null"
             ]
+          },
+          "total_specials": {
+            "description": "How many specials (season `0`) the title has, aired or not; `0` when it has none. Specials are not counted in `total_episodes`.",
+            "example": 18,
+            "minimum": 0,
+            "type": "integer"
           },
           "trailers": {
             "description": "Type 4 null — data not on file in that field's slot. See [Null and missing values](/conventions/null-values). **Order:** English-language videos first, then by `type` in the order listed on that field (`trailer` first, `opening_credits` last; videos with no `type` sit right after the trailers), then largest `size` first.",
@@ -9551,6 +9887,15 @@
                 },
                 "poster": {
                   "description": "Type 4 null — data not on file in that field's slot. See [Null and missing values](/conventions/null-values).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "release_date": {
+                  "description": "Type 4 null — no release date on file. See [Null and missing values](/conventions/null-values). The title's first release or air date, `YYYY-MM-DD`. `year` is the year of the same date.",
+                  "example": "1974-12-20",
+                  "format": "date",
                   "type": [
                     "string",
                     "null"
@@ -10751,7 +11096,7 @@
     },
     "/anime/episodes/{id}": {
       "get": {
-        "description": "Returns the full episode list for a Simkl anime ID, including specials. For anime, season is omitted in regular episodes (anime is treated as a single canonical season per AniDB); specials use `type: \"special\"` and carry `season: 0` with their own `episode` number.\n\n#### Item shape\n\n```json\n{\n  \"title\": \"To You, in 2000 Years\",\n  \"description\": \"...\",\n  \"episode\": 1,\n  \"type\": \"episode\",\n  \"aired\": true,\n  \"img\": \"https://wsrv.nl/?url=https://simkl.in/episodes/...&q=90\",\n  \"date\": \"2013-04-07T00:00:00+09:00\",\n  \"ratings\": {\n    \"imdb\": {\n      \"rating\": 9.2,\n      \"votes\": 60905\n    }\n  },\n  \"ids\": {\n    \"simkl_id\": 1010234\n  },\n  \"tvdb\": {\n    \"season\": 1,\n    \"episode\": 1\n  }\n}\n```\n\n`tvdb.season` / `tvdb.episode` reflect the original TVDB numbering when AniDB mapping diverges. `ratings.imdb` is the episode's IMDb rating and vote count, `null` when IMDb has none (common for specials).\n\nResponses are **Cloudflare-cached by Simkl ID**, so repeat lookups of popular anime are near-free. Parallel requests against this endpoint are explicitly allowed (see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed)).\n\n**Cache invalidation is automatic.** When Simkl updates the underlying episode list (new episode airs, airdate change, title edit, image swap, etc.), the corresponding Cloudflare cache entry is purged server-side. The next call returns the fresh data — there's no TTL to wait out. Your own app-level cache, if any, still has to be invalidated by your client.\n\nUse the parent anime's Simkl ID. If you only have an external ID (MAL, AniDB, AniList, Kitsu, …), resolve it via [`GET /redirect`](/api-reference/redirect) first.\n\nErrors: `400 empty_id` if `id` is missing, `400 invalid_request` if the URL ends in `/`.",
+        "description": "Returns the full episode list for a Simkl anime ID, including specials. For anime, season is omitted in regular episodes (anime is treated as a single canonical season per AniDB); specials use `type: \"special\"` and carry `season: 0` with their own `episode` number.\n\n#### Item shape\n\n```json\n{\n  \"title\": \"To You, in 2000 Years\",\n  \"description\": \"...\",\n  \"episode\": 1,\n  \"type\": \"episode\",\n  \"aired\": true,\n  \"img\": \"https://wsrv.nl/?url=https://simkl.in/episodes/...&q=90\",\n  \"date\": \"2013-04-07T00:00:00+09:00\",\n  \"ratings\": {\n    \"imdb\": {\n      \"rating\": 9.2,\n      \"votes\": 60905\n    }\n  },\n  \"ids\": {\n    \"simkl_id\": 1010234\n  },\n  \"tmdb\": {\n    \"season\": 1,\n    \"episode\": 1\n  },\n  \"tvdb\": {\n    \"season\": 1,\n    \"episode\": 1\n  }\n}\n```\n\n`tvdb.season` / `tvdb.episode` reflect the original TVDB numbering when AniDB mapping diverges. `ratings.imdb` is the episode's IMDb rating and vote count, `null` when IMDb has none (common for specials).\n\n#### TMDB numbers\n\n`tmdb` is the episode's season and number on TMDB, `null` when no TMDB episode is linked. The numbers are on the TMDB show in the anime's `ids.tmdb` from [`GET /anime/{id}`](/api-reference/simkl/get-anime), unless that response's `ext_ids.tmdb` lists the episode: then they are on that entry's TMDB show.\n\nResponses are **Cloudflare-cached by Simkl ID**, so repeat lookups of popular anime are near-free. Parallel requests against this endpoint are explicitly allowed (see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed)).\n\n**Cache invalidation is automatic.** When Simkl updates the underlying episode list (new episode airs, airdate change, title edit, image swap, etc.), the corresponding Cloudflare cache entry is purged server-side. The next call returns the fresh data — there's no TTL to wait out. Your own app-level cache, if any, still has to be invalidated by your client.\n\nUse the parent anime's Simkl ID. If you only have an external ID (MAL, AniDB, AniList, Kitsu, …), resolve it via [`GET /redirect`](/api-reference/redirect) first.\n\nErrors: `400 empty_id` if `id` is missing, `400 invalid_request` if the URL ends in `/`.",
         "operationId": "get-anime-episodes-id",
         "parameters": [
           {
@@ -10802,6 +11147,10 @@
                         },
                         "runtime": 25,
                         "title": "To You, 2000 Years in the Future: The Fall of Zhiganshina (1)",
+                        "tmdb": {
+                          "episode": 1,
+                          "season": 1
+                        },
                         "tvdb": {
                           "episode": 1,
                           "season": 1
@@ -10826,6 +11175,7 @@
                         "runtime": 15,
                         "season": 0,
                         "title": "Picture Drama 3",
+                        "tmdb": null,
                         "type": "special"
                       }
                     ]
@@ -10851,6 +11201,10 @@
                         },
                         "runtime": 25,
                         "title": "Cruelty",
+                        "tmdb": {
+                          "episode": 1,
+                          "season": 1
+                        },
                         "tvdb": {
                           "episode": 1,
                           "season": 1
@@ -10874,6 +11228,10 @@
                         },
                         "runtime": 25,
                         "title": "Trainer Sakonji Urokodaki",
+                        "tmdb": {
+                          "episode": 2,
+                          "season": 1
+                        },
                         "tvdb": {
                           "episode": 2,
                           "season": 1
@@ -11402,6 +11760,7 @@
                       "anime_type": "tv",
                       "country": "JP",
                       "en_title": null,
+                      "ext_ids": null,
                       "first_aired": "2006-10-04",
                       "franchises": [],
                       "genres": [
@@ -11452,6 +11811,7 @@
                       ],
                       "title": "Death Note",
                       "total_episodes": 37,
+                      "total_specials": 15,
                       "type": "anime",
                       "users_stats": {
                         "completed": 48836,
@@ -11491,6 +11851,7 @@
                       "country": "JP",
                       "droprate": "0.8%",
                       "en_title": "Demon Slayer: Kimetsu no Yaiba",
+                      "ext_ids": null,
                       "fanart": "11/11108654def22b4f7",
                       "first_aired": "2019-04-06",
                       "franchises": [],
@@ -11662,6 +12023,7 @@
                       ],
                       "title": "Kimetsu no Yaiba",
                       "total_episodes": 55,
+                      "total_specials": 0,
                       "trailers": [
                         {
                           "name": "Trailer 1",
@@ -16702,6 +17064,7 @@
                               },
                               "logo": "21/21115539a3b2fd047e",
                               "poster": "10/107092286cab0db220",
+                              "release_date": "1990-12-25",
                               "title": "The Godfather Part III",
                               "type": "movie",
                               "year": 1990
@@ -16720,6 +17083,7 @@
                               },
                               "logo": "21/2111553724d1a9f83a",
                               "poster": "14/145610937a55e3bf40",
+                              "release_date": "1974-12-20",
                               "title": "The Godfather Part II",
                               "type": "movie",
                               "year": 1974
@@ -16738,6 +17102,7 @@
                               },
                               "logo": "21/211155339077ceed08",
                               "poster": "10/1024475455baeffd1f",
+                              "release_date": "1972-03-14",
                               "title": "The Godfather",
                               "type": "movie",
                               "year": 1972
@@ -20637,7 +21002,7 @@
             }
           },
           {
-            "description": "The Movie Database (TMDb) ID. To search TV Shows specify `type` parameter. All other parameters can be empty if this one specified.",
+            "description": "The Movie Database (TMDb) ID. To search TV Shows specify `type` parameter. All other parameters can be empty if this one specified. When it is a TMDB show that holds only part of a Simkl show (one in that show's `ext_ids.tmdb`), `season` and `episode` are that TMDB show's numbers: `tmdb=74321&type=show&season=1&episode=1` opens Will & Grace's season 9 episode 1.",
             "example": "76757",
             "in": "query",
             "name": "tmdb",
@@ -25945,7 +26310,7 @@
             }
           },
           {
-            "description": "Controls response richness. Omit for the default (summary fields only — status, counters, `last_watched` / `next_to_watch` markers, no episode arrays).\n\n- `simkl_ids_only` — smallest payload: just `ids.simkl` per item. Ideal for the deletion-reconciliation diff in continuous sync.\n- `ids_only` — same, plus external IDs (`imdb`, `tmdb`, `tvdb`, `mal`, …).\n- `full` — **required to get the per-episode `seasons[].episodes[]` arrays**; without it, `episode_watched_at` and `include_all_episodes` do nothing. Necessary but not always sufficient: on its own it loads episodes for `watching` / `hold` / `plantowatch` items only — `completed` and `dropped` additionally need `include_all_episodes`. The only extra *metadata* field it adds is `runtime`.\n- `full_anime_seasons` — like `full`, plus TVDB season/episode mapping on anime (`mapped_tvdb_seasons` at the show level, a `tvdb` block per episode).\n- `full_seasons_tmdb` — like `full`, plus each episode's numbers on TMDB in a `tmdb` block (`season`, `episode`), on TV shows and anime. A TV episode that has no TMDB numbers has no `tmdb` block; an anime episode that has none gets its `tvdb` block instead. Send these numbers back with `use_tmdb_seasons: true` on [`POST /sync/history`](/api-reference/simkl/add-to-history) and they mark the same episodes.\n\nValues can be combined with commas, for example `full_anime_seasons,full_seasons_tmdb` for both the `tvdb` and the `tmdb` block on anime episodes.\n\n**This endpoint does not return `overview`, `fanart`, `genres`, or `ratings` at any `extended` value** — it returns watch state plus a compact item stub (`title`, `poster`, `year`, `ids`, and `runtime` on `full`). For catalog metadata, call the detail endpoints ([`/movies/{id}`](/api-reference/simkl/get-movie), [`/tv/{id}`](/api-reference/simkl/get-tv-show), [`/anime/{id}`](/api-reference/simkl/get-anime)).\n\nLarge payload on `full` / `full_anime_seasons` / `full_seasons_tmdb` — pair with `date_from` for continuous sync. The one expected full-library use is a one-time episode baseline on first sync (see the [Sync guide → Phase 1](/guides/sync#phase-1-initial-sync)).",
+            "description": "Controls response richness. Omit for the default (summary fields only — status, counters, `last_watched` / `next_to_watch` markers, no episode arrays).\n\n- `simkl_ids_only` — smallest payload: just `ids.simkl` per item. Ideal for the deletion-reconciliation diff in continuous sync.\n- `ids_only` — same, plus external IDs (`imdb`, `tmdb`, `tvdb`, `mal`, …).\n- `full` — **required to get the per-episode `seasons[].episodes[]` arrays**; without it, `episode_watched_at` and `include_all_episodes` do nothing. Necessary but not always sufficient: on its own it loads episodes for `watching` / `hold` / `plantowatch` items only — `completed` and `dropped` additionally need `include_all_episodes`. The only extra *metadata* field it adds is `runtime`.\n- `full_anime_seasons` — like `full`, plus TVDB season/episode mapping on anime (`mapped_tvdb_seasons` at the show level, a `tvdb` block per episode).\n- `full_seasons_tmdb` — like `full`, plus each episode's numbers on TMDB in a `tmdb` block (`season`, `episode`), on TV shows and anime. A TV episode that has no TMDB numbers has no `tmdb` block; an anime episode that has none gets its `tvdb` block instead. Send these numbers back with `use_tmdb_seasons: true` on [`POST /sync/history`](/api-reference/simkl/add-to-history) and they mark the same episodes.\n\nValues can be combined with commas, for example `full_anime_seasons,full_seasons_tmdb` for both the `tvdb` and the `tmdb` block on anime episodes. With `full_seasons_tmdb` each show block also carries `ext_ids`: the other TMDB shows that hold part of the title, such as a revival TMDB lists on its own. An episode one of them lists has its `tmdb` numbers on that show.\n\n**This endpoint does not return `overview`, `fanart`, `genres`, or `ratings` at any `extended` value** — it returns watch state plus a compact item stub (`title`, `poster`, `year`, `ids`, and `runtime` on `full`). For catalog metadata, call the detail endpoints ([`/movies/{id}`](/api-reference/simkl/get-movie), [`/tv/{id}`](/api-reference/simkl/get-tv-show), [`/anime/{id}`](/api-reference/simkl/get-anime)).\n\nLarge payload on `full` / `full_anime_seasons` / `full_seasons_tmdb` — pair with `date_from` for continuous sync. The one expected full-library use is a one-time episode baseline on first sync (see the [Sync guide → Phase 1](/guides/sync#phase-1-initial-sync)).",
             "examples": {
               "all_modifiers_inspection_only": {
                 "summary": "INSPECTION ONLY — every modifier on at once. NOT a production default — payload size + PRO-only fields. Use it to see every possible response field in one place.",
@@ -27215,6 +27580,7 @@
                             }
                           ],
                           "show": {
+                            "ext_ids": null,
                             "ids": {
                               "imdb": "tt0412175",
                               "simkl": 2779,
@@ -27393,7 +27759,7 @@
     },
     "/sync/history": {
       "post": {
-        "description": "Record watch events. The unit is the **watch event** — adding \"I watched The Walking Dead S01E01 at 8pm\" — not list membership (use [`POST /sync/add-to-list`](/api-reference/simkl/add-to-list) for that, or set `status` per-item here to do both at once).\n\n<Tip>\n**You don't need a Simkl ID.** Same as `/sync/add-to-list` — the server resolves any combination of identifiers (`imdb`, `tmdb`, `tvdb`, `mal`, `anidb`, `anilist`, `kitsu`) plus `title` + `year`. See [Standard media objects → Supported ID keys](/conventions/standard-media-objects#supported-id-keys) for the full list, and the [/sync/add-to-list ID-resolution table](/api-reference/simkl/add-to-list) for per-slot semantics.\n</Tip>\n\n#### Granularity — when does the server expand \"implicit all\"?\n\nThe body shape determines whether you mark a single episode, a season, or a whole show.\n\n**One movie** — single movie completion.\n\n```json\n{ \"movies\": [{ \"ids\": {...} }] }\n```\n\n**Whole show** — every episode marked. *\"I finished this whole series.\"* Send `status: \"completed\"` with no `seasons` / `episodes`.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"status\": \"completed\" }] }\n```\n\n**Whole season** — every episode of one season. *\"I finished season 2.\"* Send `seasons[]` without an inner `episodes`.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"seasons\": [{ \"number\": 2 }] }] }\n```\n\n**Specific episodes only** — per-event scrobbling, manual tick-off.\n\n```json\n{\n  \"shows\": [{\n    \"ids\": {...},\n    \"seasons\": [{\n      \"number\": 1,\n      \"episodes\": [{ \"number\": 1 }, { \"number\": 2 }]\n    }]\n  }]\n}\n```\n\n**Top-level `episodes[]` shorthand** — auto-wraps to `seasons: [{ number: 1, ... }]`. Useful for anime sequential numbering and single-season shows.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"episodes\": [{ \"number\": 1 }] }] }\n```\n\nThe response always reports the actual count of episodes affected in `added.episodes`, so apps can verify the server expanded correctly.\n\n#### Memo-only updates (and \"add to watchlist + memo\" in one call)\n\nThis endpoint is the **only way to set a memo on an item.** [`POST /sync/add-to-list`](/api-reference/simkl/add-to-list) accepts the `memo` field in the request body and echoes it back in the response, but **does not persist it** — silently discarded.\n\nTo set or update a memo without recording a watch event, send `ids` + `status` + `memo`:\n\n```json\n{\n  \"movies\": [{\n    \"ids\": { \"simkl\": 53536 },\n    \"status\": \"plantowatch\",\n    \"memo\": { \"text\": \"Remind me why I added this\", \"is_private\": true }\n  }]\n}\n```\n\nTwo behaviors worth knowing:\n\n- **Memos attach to watchlist items only.** The item has to be in one of the five statuses (`watching` / `plantowatch` / `hold` / `dropped` / `completed`) for the memo to stick. Sending `status` makes this explicit.\n- **The endpoint auto-adds items.** If the item isn't on the user's watchlist yet, this same call creates the watchlist row at the specified `status` AND saves the memo in one shot. `added.movies` / `added.shows` reports the count of newly-added items (`0` when the item was already there and you only changed memo/status).\n\nTo read memos back, call `GET /sync/all-items?memos=yes` — see the [Sync guide](/guides/sync).\n\n#### Per-item options\n\n| Field | Type | Notes |\n|---|---|---|\n| `watched_at` | ISO-8601 string | Pin the watch event to a specific time. Defaults to request time. |\n| `added_at` | ISO-8601 string | Override when the item was added to the watchlist (rarely used outside backups). |\n| `status` | string | Set the watchlist status (`watching`/`plantowatch`/`hold`/`completed`/`dropped`) in the same call. Combine with `rating` to do \"watched + rate + status\" in one request. |\n| `rating` | int 1-10 | Rate the item alongside the watch event. Same effect as a separate `POST /sync/ratings` call. |\n| `memo` | `{ \"text\": string, \"is_private\": bool }` | User memo, max 140 chars. `is_private: false` shows the memo on the user's public profile + activity feed; `true` keeps it self-only. Read-back requires `/sync/all-items?memos=yes`. |\n| `is_rewatch` | bool | `true` logs the item as a rewatch even when the server wouldn't detect one (backup / restore); `false` never logs a rewatch. Needs `?allow_rewatch=yes` — see **Rewatches** below. |\n| `rewatch_id` | int | Add to this rewatch session — the id from an earlier response or a `/sync/all-items?allow_rewatch=yes` row. Needs `?allow_rewatch=yes`. |\n| `rewatch_status` | string | Set the session's state: `active`, `closed`, or for movies `completed`. Needs `?allow_rewatch=yes`. |\n| `use_tvdb_anime_seasons` | bool *(anime-only, optional)* | Default `false` (AniDB sequential — flat single-season). Set `true` to interpret `season`/`number` as TVDB per-season numbering. **Only needed when your source uses TVDB-style numbering AND the title is multi-season in TVDB** (e.g. Demon Slayer S2 Entertainment District). Single-season anime and AniDB-sequential inputs work without this flag. Use when syncing from Plex/Sonarr/Kodi/Jellyfin. |\n| `use_tmdb_seasons` | bool *(optional)* | Default `false`. Set `true` when the item's `season` / `number` are TMDB's numbering. See **Episodes by their own ID, and TMDB numbering** below. |\n\n#### Episodes by their own ID, and TMDB numbering\n\nAn episode can be named by its own ID instead of its number: `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb`, inside `seasons[].episodes[]`. An item in the top-level `episodes[]` array can carry only that ID, for example `{ \"ids\": { \"tmdb\": 62086 }, \"watched_at\": \"2015-01-01T20:00:00Z\" }`; no show block is needed. IMDb episode IDs are not accepted.\n\nSeason and episode numbers are read as Simkl's own. Add `use_tmdb_seasons: true` to an item whose numbers come from TMDB, and they are matched to the same episodes on Simkl even where the two catalogs split or number them differently. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns each episode's TMDB numbers with `extended=full_seasons_tmdb`, ready to be sent back with this flag.\n\n#### Rewatches\n\nLogging a rewatch needs `?allow_rewatch=yes` on the URL **and** a Simkl PRO or VIP account. Without either, re-posting something already watched changes nothing. With both, an item lands in a rewatch session when:\n\n- **a movie the user already completed** is posted again;\n- **every episode in the payload** is already on the user's history. A payload with any new episode is recorded as a normal watch and no rewatch is created, and a show sent without episodes is never treated as a rewatch;\n- or the item carries **`is_rewatch: true`** — the backup / restore path, which also starts a session on a show you haven't sent episodes for.\n\n`is_rewatch: false` turns rewatch handling off for that item, so rows copied back from [`GET /sync/all-items`](/api-reference/simkl/get-all-items) never create a session. A Plan to Watch item can't be rewatched. On a Free account the rewatch part is skipped silently — no `rewatch_id` comes back — while anything not yet watched is still recorded normally. Check `account.type` from [`GET /users/settings`](/api-reference/simkl/get-user-settings) before sending the flag; see [Rewatches guide → PRO / VIP gate](/guides/rewatches).\n\nThe response carries `rewatch_id` and `rewatch_status` in `added.statuses[].response`, and a newly created session counts in `added.movies` / `added.shows`. Send that `rewatch_id` on later writes to keep adding to the same session. `rewatch_status` sets the session's state — `active`, `closed`, or for movies `completed`; on a show `completed` is stored as `closed`, because only a session covering every aired episode becomes `completed`. On a show, a state change sent without episodes also needs `is_rewatch: true`, or the server never reaches the session.\n\n**Two days apart.** A movie rewatch dated within 2 days of the original watch or of an earlier rewatch is ignored. So is an episode dated before its original watch, or within 2 days of it or of the same episode in another session. Ignored rewatches don't create a session and don't count in `added`.\n\n<Warning>\n**On show and anime rewatch writes, `response.status` is currently a number** — `1` watching, `2` plantowatch, `3` completed, `4` dropped, `5` hold — instead of the string every other write returns. Accept both.\n</Warning>\n\n#### Response: `added` and `not_found`\n\n```json\n{\n  \"added\": {\n    \"movies\": <int count>,\n    \"shows\": <int count>,\n    \"episodes\": <int count>,\n    \"statuses\": [\n      {\n        \"request\": { /* echo of input item, with type added */ },\n        \"response\": {\n          \"status\": \"completed\",\n          \"simkl_type\": \"tv\" | \"anime\" | \"movie\",\n          \"anime_type\": \"tv\" | \"movie\" | \"ova\" | null,\n          \"rewatch_id\": <int>,  \"rewatch_status\": \"active\" | \"completed\" | \"closed\"   (rewatch writes only)\n        }\n      }\n    ]\n  },\n  \"not_found\": {\n    \"movies\": [...],\n    \"shows\": [...],\n    \"episodes\": [...]\n  }\n}\n```\n\n**`added.statuses[*].response.status`** is the **resolved Watchlist status** the server placed the item on — e.g. a `\"completed\"` write on a still-airing show is silently downgraded to `\"watching\"` and reflected here. **You don't need a follow-up [`POST /sync/add-to-list`](/api-reference/simkl/add-to-list)** — this call already moves the item; chaining would just overwrite the server's smarter decision.\n\n**`added.statuses[*].response.simkl_type`** tells you which catalog the item resolved to (useful when you sent ambiguous IDs — TMDB IDs can be either movie or tv on Simkl). Always inspect to know what got created.\n\n**`not_found`** carries the verbatim input for items the resolver couldn't match (typo, fuzzy-title miss, ID not in Simkl's catalog yet). Apps should:\n\n- Show \"we couldn't track: …\" UI for these\n- Offer manual ID-entry fallback\n- Don't infer success from the 201 status alone — branch on `not_found.movies.length === 0 && not_found.shows.length === 0 && not_found.episodes.length === 0`\n\n#### Errors\n\n`400 empty_field` if a per-item required field is missing. `400 wrong_parameter` for invalid enum values. Empty body `{}` returns 201 with zero counts (NOT 400) — that's a known asymmetry vs `/scrobble/start` which 400s on empty body.\n\n<Card title=\"Sync guide — full walkthrough\" icon=\"arrows-rotate\" href=\"/guides/sync\" horizontal>\n Initial-pull-then-delta-loop pattern, `date_from` semantics, deletion reconciliation, Trakt/Letterboxd migration recipes.\n</Card>\n\n#### When to use `/sync/history` vs `/sync/add-to-list`\n\n| Goal | Endpoint |\n|---|---|\n| User finished watching → mark watched + rate + memo | **`/sync/history`** (carries all three in one shape) |\n| User clicked \"Add to Plan to Watch\" button | **`/sync/add-to-list`** (status-only, no watch event) |\n| Backfill from Trakt/Letterboxd/IMDb (events with timestamps) | **`/sync/history`** with `watched_at` per item |\n| Bulk import a watchlist (no watch events) | **`/sync/add-to-list`** |\n| Remove an item from the user's library | **[`/sync/history/remove`](/api-reference/simkl/remove-from-history)** |\n\n<Tip>\n**Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).\n</Tip>",
+        "description": "Record watch events. The unit is the **watch event** — adding \"I watched The Walking Dead S01E01 at 8pm\" — not list membership (use [`POST /sync/add-to-list`](/api-reference/simkl/add-to-list) for that, or set `status` per-item here to do both at once).\n\n<Tip>\n**You don't need a Simkl ID.** Same as `/sync/add-to-list` — the server resolves any combination of identifiers (`imdb`, `tmdb`, `tvdb`, `mal`, `anidb`, `anilist`, `kitsu`) plus `title` + `year`. See [Standard media objects → Supported ID keys](/conventions/standard-media-objects#supported-id-keys) for the full list, and the [/sync/add-to-list ID-resolution table](/api-reference/simkl/add-to-list) for per-slot semantics.\n</Tip>\n\n#### Granularity — when does the server expand \"implicit all\"?\n\nThe body shape determines whether you mark a single episode, a season, or a whole show.\n\n**One movie** — single movie completion.\n\n```json\n{ \"movies\": [{ \"ids\": {...} }] }\n```\n\n**Whole show** — every episode marked. *\"I finished this whole series.\"* Send `status: \"completed\"` with no `seasons` / `episodes`.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"status\": \"completed\" }] }\n```\n\n**Whole season** — every episode of one season. *\"I finished season 2.\"* Send `seasons[]` without an inner `episodes`.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"seasons\": [{ \"number\": 2 }] }] }\n```\n\n**Specific episodes only** — per-event scrobbling, manual tick-off.\n\n```json\n{\n  \"shows\": [{\n    \"ids\": {...},\n    \"seasons\": [{\n      \"number\": 1,\n      \"episodes\": [{ \"number\": 1 }, { \"number\": 2 }]\n    }]\n  }]\n}\n```\n\n**Top-level `episodes[]` shorthand** — auto-wraps to `seasons: [{ number: 1, ... }]`. Useful for anime sequential numbering and single-season shows.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"episodes\": [{ \"number\": 1 }] }] }\n```\n\nThe response always reports the actual count of episodes affected in `added.episodes`, so apps can verify the server expanded correctly.\n\n#### Memo-only updates (and \"add to watchlist + memo\" in one call)\n\nThis endpoint is the **only way to set a memo on an item.** [`POST /sync/add-to-list`](/api-reference/simkl/add-to-list) accepts the `memo` field in the request body and echoes it back in the response, but **does not persist it** — silently discarded.\n\nTo set or update a memo without recording a watch event, send `ids` + `status` + `memo`:\n\n```json\n{\n  \"movies\": [{\n    \"ids\": { \"simkl\": 53536 },\n    \"status\": \"plantowatch\",\n    \"memo\": { \"text\": \"Remind me why I added this\", \"is_private\": true }\n  }]\n}\n```\n\nTwo behaviors worth knowing:\n\n- **Memos attach to watchlist items only.** The item has to be in one of the five statuses (`watching` / `plantowatch` / `hold` / `dropped` / `completed`) for the memo to stick. Sending `status` makes this explicit.\n- **The endpoint auto-adds items.** If the item isn't on the user's watchlist yet, this same call creates the watchlist row at the specified `status` AND saves the memo in one shot. `added.movies` / `added.shows` reports the count of newly-added items (`0` when the item was already there and you only changed memo/status).\n\nTo read memos back, call `GET /sync/all-items?memos=yes` — see the [Sync guide](/guides/sync).\n\n#### Per-item options\n\n| Field | Type | Notes |\n|---|---|---|\n| `watched_at` | ISO-8601 string | Pin the watch event to a specific time. Defaults to request time. |\n| `added_at` | ISO-8601 string | Override when the item was added to the watchlist (rarely used outside backups). |\n| `status` | string | Set the watchlist status (`watching`/`plantowatch`/`hold`/`completed`/`dropped`) in the same call. Combine with `rating` to do \"watched + rate + status\" in one request. |\n| `rating` | int 1-10 | Rate the item alongside the watch event. Same effect as a separate `POST /sync/ratings` call. |\n| `memo` | `{ \"text\": string, \"is_private\": bool }` | User memo, max 140 chars. `is_private: false` shows the memo on the user's public profile + activity feed; `true` keeps it self-only. Read-back requires `/sync/all-items?memos=yes`. |\n| `is_rewatch` | bool | `true` logs the item as a rewatch even when the server wouldn't detect one (backup / restore); `false` never logs a rewatch. Needs `?allow_rewatch=yes` — see **Rewatches** below. |\n| `rewatch_id` | int | Add to this rewatch session — the id from an earlier response or a `/sync/all-items?allow_rewatch=yes` row. Needs `?allow_rewatch=yes`. |\n| `rewatch_status` | string | Set the session's state: `active`, `closed`, or for movies `completed`. Needs `?allow_rewatch=yes`. |\n| `use_tvdb_anime_seasons` | bool *(anime-only, optional)* | Default `false` (AniDB sequential — flat single-season). Set `true` to interpret `season`/`number` as TVDB per-season numbering. **Only needed when your source uses TVDB-style numbering AND the title is multi-season in TVDB** (e.g. Demon Slayer S2 Entertainment District). Single-season anime and AniDB-sequential inputs work without this flag. Use when syncing from Plex/Sonarr/Kodi/Jellyfin. |\n| `use_tmdb_seasons` | bool *(optional)* | Default `false`. Set `true` when the item's `season` / `number` are TMDB's numbering. See **Episodes by their own ID, and TMDB numbering** below. |\n\n#### Episodes by their own ID, and TMDB numbering\n\nAn episode can be named by its own ID instead of its number: `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb`, inside `seasons[].episodes[]`. An item in the top-level `episodes[]` array can carry only that ID, for example `{ \"ids\": { \"tmdb\": 62086 }, \"watched_at\": \"2015-01-01T20:00:00Z\" }`; no show block is needed. IMDb episode IDs are not accepted.\n\nSeason and episode numbers are read as Simkl's own. Add `use_tmdb_seasons: true` to an item whose numbers come from TMDB, and they are matched to the same episodes on Simkl even where the two catalogs split or number them differently. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns each episode's TMDB numbers with `extended=full_seasons_tmdb`, ready to be sent back with this flag.\n\nA show can also be named by a TMDB show that holds only part of it, one listed in the show's `ext_ids.tmdb` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) such as a revival TMDB lists on its own. Its season and episode numbers are then read as that TMDB show's, with or without `use_tmdb_seasons`: show `ids.tmdb` `74321` with season 3 episode 18 marks Will & Grace's season 11 episode 18.\n\n#### Rewatches\n\nLogging a rewatch needs `?allow_rewatch=yes` on the URL **and** a Simkl PRO or VIP account. Without either, re-posting something already watched changes nothing. With both, an item lands in a rewatch session when:\n\n- **a movie the user already completed** is posted again;\n- **every episode in the payload** is already on the user's history. A payload with any new episode is recorded as a normal watch and no rewatch is created, and a show sent without episodes is never treated as a rewatch;\n- or the item carries **`is_rewatch: true`** — the backup / restore path, which also starts a session on a show you haven't sent episodes for.\n\n`is_rewatch: false` turns rewatch handling off for that item, so rows copied back from [`GET /sync/all-items`](/api-reference/simkl/get-all-items) never create a session. A Plan to Watch item can't be rewatched. On a Free account the rewatch part is skipped silently — no `rewatch_id` comes back — while anything not yet watched is still recorded normally. Check `account.type` from [`GET /users/settings`](/api-reference/simkl/get-user-settings) before sending the flag; see [Rewatches guide → PRO / VIP gate](/guides/rewatches).\n\nThe response carries `rewatch_id` and `rewatch_status` in `added.statuses[].response`, and a newly created session counts in `added.movies` / `added.shows`. Send that `rewatch_id` on later writes to keep adding to the same session. `rewatch_status` sets the session's state — `active`, `closed`, or for movies `completed`; on a show `completed` is stored as `closed`, because only a session covering every aired episode becomes `completed`. On a show, a state change sent without episodes also needs `is_rewatch: true`, or the server never reaches the session.\n\n**Two days apart.** A movie rewatch dated within 2 days of the original watch or of an earlier rewatch is ignored. So is an episode dated before its original watch, or within 2 days of it or of the same episode in another session. Ignored rewatches don't create a session and don't count in `added`.\n\n<Warning>\n**On show and anime rewatch writes, `response.status` is currently a number** — `1` watching, `2` plantowatch, `3` completed, `4` dropped, `5` hold — instead of the string every other write returns. Accept both.\n</Warning>\n\n#### Response: `added` and `not_found`\n\n```json\n{\n  \"added\": {\n    \"movies\": <int count>,\n    \"shows\": <int count>,\n    \"episodes\": <int count>,\n    \"statuses\": [\n      {\n        \"request\": { /* echo of input item, with type added */ },\n        \"response\": {\n          \"status\": \"completed\",\n          \"simkl_type\": \"tv\" | \"anime\" | \"movie\",\n          \"anime_type\": \"tv\" | \"movie\" | \"ova\" | null,\n          \"rewatch_id\": <int>,  \"rewatch_status\": \"active\" | \"completed\" | \"closed\"   (rewatch writes only)\n        }\n      }\n    ]\n  },\n  \"not_found\": {\n    \"movies\": [...],\n    \"shows\": [...],\n    \"episodes\": [...]\n  }\n}\n```\n\n**`added.statuses[*].response.status`** is the **resolved Watchlist status** the server placed the item on — e.g. a `\"completed\"` write on a still-airing show is silently downgraded to `\"watching\"` and reflected here. **You don't need a follow-up [`POST /sync/add-to-list`](/api-reference/simkl/add-to-list)** — this call already moves the item; chaining would just overwrite the server's smarter decision.\n\n**`added.statuses[*].response.simkl_type`** tells you which catalog the item resolved to (useful when you sent ambiguous IDs — TMDB IDs can be either movie or tv on Simkl). Always inspect to know what got created.\n\n**`not_found`** carries the verbatim input for items the resolver couldn't match (typo, fuzzy-title miss, ID not in Simkl's catalog yet). Apps should:\n\n- Show \"we couldn't track: …\" UI for these\n- Offer manual ID-entry fallback\n- Don't infer success from the 201 status alone — branch on `not_found.movies.length === 0 && not_found.shows.length === 0 && not_found.episodes.length === 0`\n\n#### Errors\n\n`400 empty_field` if a per-item required field is missing. `400 wrong_parameter` for invalid enum values. Empty body `{}` returns 201 with zero counts (NOT 400) — that's a known asymmetry vs `/scrobble/start` which 400s on empty body.\n\n<Card title=\"Sync guide — full walkthrough\" icon=\"arrows-rotate\" href=\"/guides/sync\" horizontal>\n Initial-pull-then-delta-loop pattern, `date_from` semantics, deletion reconciliation, Trakt/Letterboxd migration recipes.\n</Card>\n\n#### When to use `/sync/history` vs `/sync/add-to-list`\n\n| Goal | Endpoint |\n|---|---|\n| User finished watching → mark watched + rate + memo | **`/sync/history`** (carries all three in one shape) |\n| User clicked \"Add to Plan to Watch\" button | **`/sync/add-to-list`** (status-only, no watch event) |\n| Backfill from Trakt/Letterboxd/IMDb (events with timestamps) | **`/sync/history`** with `watched_at` per item |\n| Bulk import a watchlist (no watch events) | **`/sync/add-to-list`** |\n| Remove an item from the user's library | **[`/sync/history/remove`](/api-reference/simkl/remove-from-history)** |\n\n<Tip>\n**Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).\n</Tip>",
         "operationId": "post-sync-history",
         "parameters": [
           {
@@ -27445,6 +27811,30 @@
                               }
                             ],
                             "number": 1
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "add_by_extra_tmdb_show": {
+                  "description": "TMDB lists Will & Grace's revival as show 74321, with seasons 1-3 for Simkl's 9-11. Named by that show, season 3 episode 18 is Simkl's season 11 episode 18; no `use_tmdb_seasons` is needed.",
+                  "summary": "Numbers of a TMDB show that holds part of the title",
+                  "value": {
+                    "shows": [
+                      {
+                        "ids": {
+                          "tmdb": "74321"
+                        },
+                        "seasons": [
+                          {
+                            "episodes": [
+                              {
+                                "number": 18,
+                                "watched_at": "2020-04-27T20:31:24Z"
+                              }
+                            ],
+                            "number": 3
                           }
                         ]
                       }
@@ -27975,6 +28365,38 @@
                               "anime_type": "tv",
                               "simkl_type": "anime",
                               "status": "watching"
+                            }
+                          }
+                        ]
+                      },
+                      "not_found": {
+                        "episodes": [],
+                        "movies": [],
+                        "shows": []
+                      }
+                    }
+                  },
+                  "add_by_extra_tmdb_show": {
+                    "description": "TMDB lists Will & Grace's revival as show 74321, with seasons 1-3 for Simkl's 9-11. Named by that show, season 3 episode 18 is Simkl's season 11 episode 18; no `use_tmdb_seasons` is needed.",
+                    "summary": "Numbers of a TMDB show that holds part of the title",
+                    "value": {
+                      "added": {
+                        "episodes": 1,
+                        "movies": 0,
+                        "shows": 0,
+                        "statuses": [
+                          {
+                            "request": {
+                              "ids": {
+                                "tmdb": "74321"
+                              },
+                              "rating": null,
+                              "type": "show"
+                            },
+                            "response": {
+                              "anime_type": null,
+                              "simkl_type": "tv",
+                              "status": "completed"
                             }
                           }
                         ]
@@ -29859,7 +30281,7 @@
     },
     "/sync/history/remove": {
       "post": {
-        "description": "Removes items from the user's watched history. **Body shape is identical to [`POST /sync/history`](/api-reference/simkl/add-to-history)** — the same `movies[]`, `shows[]`, and granularity rules apply.\n\n#### Granularity\n\nWhat you send determines what gets removed.\n\n**Movie or show with no `seasons` and no `episodes`** — the item is **removed from the user's library entirely** (any watch history AND the watchlist entry). Equivalent to the user clicking \"Remove from list\" on the title page.\n\n```json\n{ \"shows\": [{ \"ids\": {...} }] }\n```\n\n**Show with `seasons[]` entries that omit `episodes`** — every episode in those seasons is unmarked as watched. The show stays in the user's library.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"seasons\": [{ \"number\": 2 }] }] }\n```\n\n**Show with `seasons[].episodes[]`** — only the listed episodes are unmarked. The show stays in the user's library.\n\n```json\n{\n  \"shows\": [{\n    \"ids\": {...},\n    \"seasons\": [{\n      \"number\": 1,\n      \"episodes\": [{ \"number\": 1 }, { \"number\": 2 }]\n    }]\n  }]\n}\n```\n\n**Show with top-level `episodes[]` shorthand** — treated as `seasons: [{ number: 1, episodes: [...] }]`. Convenient for single-season shows; otherwise prefer the explicit form.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"episodes\": [{ \"number\": 1 }] }] }\n```\n\n**Item with a `rewatch_id`** — removes from that [rewatch session](/guides/rewatches) only; the original watch and the library entry are never touched. Without `seasons`, the whole session is deleted. With `seasons[]`, only those episodes leave the session, and if none are left the session is deleted too.\n\n```json\n{ \"movies\": [{ \"ids\": {...}, \"rewatch_id\": 655240 }] }\n```\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"rewatch_id\": 655242, \"seasons\": [{ \"number\": 1, \"episodes\": [{ \"number\": 2 }] }] }] }\n```\n\nTake the id from a [`GET /sync/all-items?allow_rewatch=yes`](/api-reference/simkl/get-all-items) row with `is_rewatch: true`, or from the response of the write that created the session. Removing a rewatch needs a Simkl PRO or VIP account, and the `rewatch_id` must belong to this user and this title — otherwise the item lands in `not_found` and nothing is removed. An item with `is_rewatch: true` but no `rewatch_id` lands in `not_found` too: it is never treated as a regular removal, so sending a rewatch row back can't wipe the title.\n\n#### Response shape\n\nStatus: **201 Created**.\n\n```json\n{\n  \"deleted\": {\n    \"movies\":           <movies removed from the library>,\n    \"shows\":            <shows removed from the library>,\n    \"episodes\":         <episodes unmarked>,\n    \"rewatches\":        <rewatch sessions deleted>,\n    \"rewatch_episodes\": <episodes removed from rewatch sessions>\n  },\n  \"not_found\": {\n    \"movies\":   [<items Simkl could not match>],\n    \"shows\":    [<items Simkl could not match>],\n    \"episodes\": [<a matched show, with only the episodes that don't exist>]\n  }\n}\n```\n\n**`not_found.episodes`** lists episodes that don't exist on a show Simkl did match: the show comes back with only those episode numbers in `seasons`. Episodes that exist but weren't marked watched aren't listed — they just don't count toward `deleted.episodes`. If the show itself can't be matched, it lands in `not_found.shows` and no episodes are touched.\n\n**Anime titles** can go in `shows[]` or a top-level `anime[]` array, with anime IDs like `mal` / `anidb` / `anilist` inside `ids` — both are treated the same, and anime is counted and reported under `shows`. See [Anime under shows[]](/conventions/standard-media-objects#anime).\n\n<CardGroup cols={2}>\n  <Card title=\"POST /sync/history\" icon=\"clock\" href=\"/api-reference/simkl/add-to-history\" horizontal>\n    The mirror endpoint that adds history. Same body shape; this page is the removal side.\n  </Card>\n  <Card title=\"Sync guide — full walkthrough\" icon=\"arrows-rotate\" href=\"/guides/sync\" horizontal>\n    Two-phase model (initial pull → activities-checked delta loop), deletion reconciliation, and reference implementations.\n  </Card>\n</CardGroup>\n\n<Tip>\n**Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).\n</Tip>\n\n#### Episodes by their own ID, and TMDB numbering\n\nAs on [`POST /sync/history`](/api-reference/simkl/add-to-history), an episode can be named by `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb` instead of its number, and `use_tmdb_seasons: true` reads an item's season and episode numbers as TMDB's.",
+        "description": "Removes items from the user's watched history. **Body shape is identical to [`POST /sync/history`](/api-reference/simkl/add-to-history)** — the same `movies[]`, `shows[]`, and granularity rules apply.\n\n#### Granularity\n\nWhat you send determines what gets removed.\n\n**Movie or show with no `seasons` and no `episodes`** — the item is **removed from the user's library entirely** (any watch history AND the watchlist entry). Equivalent to the user clicking \"Remove from list\" on the title page.\n\n```json\n{ \"shows\": [{ \"ids\": {...} }] }\n```\n\n**Show with `seasons[]` entries that omit `episodes`** — every episode in those seasons is unmarked as watched. The show stays in the user's library.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"seasons\": [{ \"number\": 2 }] }] }\n```\n\n**Show with `seasons[].episodes[]`** — only the listed episodes are unmarked. The show stays in the user's library.\n\n```json\n{\n  \"shows\": [{\n    \"ids\": {...},\n    \"seasons\": [{\n      \"number\": 1,\n      \"episodes\": [{ \"number\": 1 }, { \"number\": 2 }]\n    }]\n  }]\n}\n```\n\n**Show with top-level `episodes[]` shorthand** — treated as `seasons: [{ number: 1, episodes: [...] }]`. Convenient for single-season shows; otherwise prefer the explicit form.\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"episodes\": [{ \"number\": 1 }] }] }\n```\n\n**Item with a `rewatch_id`** — removes from that [rewatch session](/guides/rewatches) only; the original watch and the library entry are never touched. Without `seasons`, the whole session is deleted. With `seasons[]`, only those episodes leave the session, and if none are left the session is deleted too.\n\n```json\n{ \"movies\": [{ \"ids\": {...}, \"rewatch_id\": 655240 }] }\n```\n\n```json\n{ \"shows\": [{ \"ids\": {...}, \"rewatch_id\": 655242, \"seasons\": [{ \"number\": 1, \"episodes\": [{ \"number\": 2 }] }] }] }\n```\n\nTake the id from a [`GET /sync/all-items?allow_rewatch=yes`](/api-reference/simkl/get-all-items) row with `is_rewatch: true`, or from the response of the write that created the session. Removing a rewatch needs a Simkl PRO or VIP account, and the `rewatch_id` must belong to this user and this title — otherwise the item lands in `not_found` and nothing is removed. An item with `is_rewatch: true` but no `rewatch_id` lands in `not_found` too: it is never treated as a regular removal, so sending a rewatch row back can't wipe the title.\n\n#### Response shape\n\nStatus: **201 Created**.\n\n```json\n{\n  \"deleted\": {\n    \"movies\":           <movies removed from the library>,\n    \"shows\":            <shows removed from the library>,\n    \"episodes\":         <episodes unmarked>,\n    \"rewatches\":        <rewatch sessions deleted>,\n    \"rewatch_episodes\": <episodes removed from rewatch sessions>\n  },\n  \"not_found\": {\n    \"movies\":   [<items Simkl could not match>],\n    \"shows\":    [<items Simkl could not match>],\n    \"episodes\": [<a matched show, with only the episodes that don't exist>]\n  }\n}\n```\n\n**`not_found.episodes`** lists episodes that don't exist on a show Simkl did match: the show comes back with only those episode numbers in `seasons`. Episodes that exist but weren't marked watched aren't listed — they just don't count toward `deleted.episodes`. If the show itself can't be matched, it lands in `not_found.shows` and no episodes are touched.\n\n**Anime titles** can go in `shows[]` or a top-level `anime[]` array, with anime IDs like `mal` / `anidb` / `anilist` inside `ids` — both are treated the same, and anime is counted and reported under `shows`. See [Anime under shows[]](/conventions/standard-media-objects#anime).\n\n<CardGroup cols={2}>\n  <Card title=\"POST /sync/history\" icon=\"clock\" href=\"/api-reference/simkl/add-to-history\" horizontal>\n    The mirror endpoint that adds history. Same body shape; this page is the removal side.\n  </Card>\n  <Card title=\"Sync guide — full walkthrough\" icon=\"arrows-rotate\" href=\"/guides/sync\" horizontal>\n    Two-phase model (initial pull → activities-checked delta loop), deletion reconciliation, and reference implementations.\n  </Card>\n</CardGroup>\n\n<Tip>\n**Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).\n</Tip>\n\n#### Episodes by their own ID, and TMDB numbering\n\nAs on [`POST /sync/history`](/api-reference/simkl/add-to-history), an episode can be named by `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb` instead of its number, and `use_tmdb_seasons: true` reads an item's season and episode numbers as TMDB's.\n\nA show named by a TMDB show in its `ext_ids.tmdb` reads the season and episode numbers as that TMDB show's, as on [`POST /sync/history`](/api-reference/simkl/add-to-history).",
         "operationId": "post-sync-history-remove",
         "parameters": [
           {
@@ -29957,6 +30379,29 @@
                         "ids": {
                           "simkl": 99999991
                         }
+                      }
+                    ]
+                  }
+                },
+                "remove_by_extra_tmdb_show": {
+                  "description": "TMDB show 74321 is Will & Grace's revival: its season 3 episode 18 is Simkl's season 11 episode 18.",
+                  "summary": "Numbers of a TMDB show that holds part of the title",
+                  "value": {
+                    "shows": [
+                      {
+                        "ids": {
+                          "tmdb": "74321"
+                        },
+                        "seasons": [
+                          {
+                            "episodes": [
+                              {
+                                "number": 18
+                              }
+                            ],
+                            "number": 3
+                          }
+                        ]
                       }
                     ]
                   }
@@ -30224,6 +30669,24 @@
                             "type": "movie"
                           }
                         ],
+                        "shows": []
+                      }
+                    }
+                  },
+                  "remove_by_extra_tmdb_show": {
+                    "description": "TMDB show 74321 is Will & Grace's revival: its season 3 episode 18 is Simkl's season 11 episode 18.",
+                    "summary": "Numbers of a TMDB show that holds part of the title",
+                    "value": {
+                      "deleted": {
+                        "episodes": 1,
+                        "movies": 0,
+                        "rewatch_episodes": 0,
+                        "rewatches": 0,
+                        "shows": 0
+                      },
+                      "not_found": {
+                        "episodes": [],
+                        "movies": [],
                         "shows": []
                       }
                     }
@@ -32598,7 +33061,7 @@
     },
     "/tv/episodes/{id}": {
       "get": {
-        "description": "Returns the full episode list for a Simkl TV show ID. Items include `season`, `episode`, `title`, `description`, `aired` (boolean), `img`, `date` (timezone-shifted), `ratings.imdb` (the episode's IMDb rating and vote count, `null` when IMDb has none) and `ids.simkl_id`. Specials appear with `type: \"special\"` after the regular episodes, numbered in season `0`.\n\nResponses are **Cloudflare-cached by Simkl ID**, so repeat lookups of popular shows are near-free. Parallel requests against this endpoint are explicitly allowed (see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed)).\n\n**Cache invalidation is automatic.** When Simkl updates the underlying episode list (new episode airs, airdate change, title edit, image swap, etc.), the corresponding Cloudflare cache entry is purged server-side. The next call returns the fresh data — there's no TTL to wait out. Your own app-level cache, if any, still has to be invalidated by your client.\n\nUse the parent show's Simkl ID. If you only have an external ID, resolve it via [`GET /redirect`](/api-reference/redirect) first.",
+        "description": "Returns the full episode list for a Simkl TV show ID. Items include `season`, `episode`, `title`, `description`, `aired` (boolean), `img`, `date` (timezone-shifted), `ratings.imdb` (the episode's IMDb rating and vote count, `null` when IMDb has none), `ids.simkl_id` and `tmdb` (the episode's season and number on TMDB). Specials appear with `type: \"special\"` after the regular episodes, numbered in season `0`.\n\n#### TMDB numbers\n\n`tmdb` is the episode's season and number on TMDB, `null` when no TMDB episode is linked. The numbers are on the TMDB show in the show's `ids.tmdb` from [`GET /tv/{id}`](/api-reference/simkl/get-tv-show). Where TMDB lists part of the show on its own, a revival for example, that response's `ext_ids.tmdb` says which seasons the other TMDB show holds, and those episodes' numbers are on it: Will & Grace's season 9 episode 1 has `tmdb` season 1 episode 1, on TMDB show 74321.\n\nResponses are **Cloudflare-cached by Simkl ID**, so repeat lookups of popular shows are near-free. Parallel requests against this endpoint are explicitly allowed (see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed)).\n\n**Cache invalidation is automatic.** When Simkl updates the underlying episode list (new episode airs, airdate change, title edit, image swap, etc.), the corresponding Cloudflare cache entry is purged server-side. The next call returns the fresh data — there's no TTL to wait out. Your own app-level cache, if any, still has to be invalidated by your client.\n\nUse the parent show's Simkl ID. If you only have an external ID, resolve it via [`GET /redirect`](/api-reference/redirect) first.",
         "operationId": "get-tv-episodes-id",
         "parameters": [
           {
@@ -32651,6 +33114,10 @@
                         "runtime": 67,
                         "season": 1,
                         "title": "Days Gone Bye",
+                        "tmdb": {
+                          "episode": 1,
+                          "season": 1
+                        },
                         "type": "episode"
                       },
                       {
@@ -32672,6 +33139,10 @@
                         "runtime": 44,
                         "season": 1,
                         "title": "Guts",
+                        "tmdb": {
+                          "episode": 2,
+                          "season": 1
+                        },
                         "type": "episode"
                       }
                     ]
@@ -32699,6 +33170,10 @@
                         "runtime": 78,
                         "season": 8,
                         "title": "The Iron Throne",
+                        "tmdb": {
+                          "episode": 6,
+                          "season": 8
+                        },
                         "type": "episode"
                       }
                     ]
@@ -32726,6 +33201,10 @@
                         "runtime": 45,
                         "season": 0,
                         "title": "Behind The Dead (100 Episodes Special)",
+                        "tmdb": {
+                          "episode": 39,
+                          "season": 0
+                        },
                         "type": "special"
                       }
                     ]
@@ -33258,6 +33737,7 @@
                       "certification": "TV-MA",
                       "country": "US",
                       "droprate": "1.2%",
+                      "ext_ids": null,
                       "fanart": "65/651708e80d87bb93",
                       "first_aired": "2011-04-17",
                       "franchises": [
@@ -33290,6 +33770,7 @@
                               },
                               "logo": "21/211502412a8bc520e2",
                               "poster": "12/127230752d75bc8c3a",
+                              "release_date": "2022-08-21",
                               "title": "House of the Dragon",
                               "type": "tv",
                               "year": 2022
@@ -33307,6 +33788,7 @@
                               },
                               "logo": "21/21109223c7ff854557",
                               "poster": "57/5742576cd8f59fcb0",
+                              "release_date": "2011-04-17",
                               "title": "Game of Thrones",
                               "type": "tv",
                               "year": 2011
@@ -33324,6 +33806,7 @@
                               },
                               "logo": "21/21150247c79f5bd98d",
                               "poster": "19/191060957912f3ab36",
+                              "release_date": "2026-01-18",
                               "title": "A Knight of the Seven Kingdoms",
                               "type": "tv",
                               "year": 2026
@@ -33421,6 +33904,7 @@
                       "status_additional": null,
                       "title": "Game of Thrones",
                       "total_episodes": 73,
+                      "total_specials": 55,
                       "trailers": [
                         {
                           "name": "Game of Thrones | Official Series Trailer",
@@ -33524,6 +34008,7 @@
                     "value": {
                       "country": "US",
                       "droprate": "3.4%",
+                      "ext_ids": null,
                       "first_aired": "2010-10-31",
                       "franchises": [
                         {
@@ -33555,6 +34040,7 @@
                               },
                               "logo": "21/21252605ffdda2d591",
                               "poster": "15/15214869cadfa6497c",
+                              "release_date": "2024-02-25",
                               "title": "The Walking Dead: The Ones Who Live",
                               "type": "tv",
                               "year": 2024
@@ -33572,6 +34058,7 @@
                               },
                               "logo": "21/21468433f78dc65476",
                               "poster": "14/14441635a0ce6a455a",
+                              "release_date": "2023-09-10",
                               "title": "The Walking Dead: Daryl Dixon",
                               "type": "tv",
                               "year": 2023
@@ -33589,6 +34076,7 @@
                               },
                               "logo": "21/21151713279054a525",
                               "poster": "14/140392834927e8e422",
+                              "release_date": "2023-06-18",
                               "title": "The Walking Dead: Dead City",
                               "type": "tv",
                               "year": 2023
@@ -33606,6 +34094,7 @@
                               },
                               "logo": "21/21304789d076430972",
                               "poster": "12/12813309787a1f9531",
+                              "release_date": "2022-08-14",
                               "title": "Tales of the Walking Dead",
                               "type": "tv",
                               "year": 2022
@@ -33623,6 +34112,7 @@
                               },
                               "logo": "21/21291099aabffb9a0d",
                               "poster": "10/10462642aac28e5083",
+                              "release_date": "2020-10-04",
                               "title": "The Walking Dead: World Beyond",
                               "type": "tv",
                               "year": 2020
@@ -33665,6 +34155,7 @@
                       "status_additional": null,
                       "title": "The Walking Dead",
                       "total_episodes": 177,
+                      "total_specials": 79,
                       "type": "show",
                       "users_stats": {
                         "completed": 18569,
