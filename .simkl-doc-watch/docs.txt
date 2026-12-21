@@ -1428,7 +1428,7 @@ Three regeneration tiers:
 
 * **Current month + next 3 months ahead** — regenerated **every 6 hours**. Future-month files contain only what's already been scheduled or announced, so item counts taper off the further ahead you go.
 * **Previous 12 months** — regenerated **every 24 hours**.
-* **Older than 12 months** — archived in place. Files remain queryable indefinitely but are no longer regenerated; `Last-Modified` freezes at end-of-month. The earliest v2 month is **July 2024**. Some archived months were generated before `episode.runtime`, `watching` and `completed` existed, and lack those keys.
+* **Older than 12 months** — archived in place. Files remain queryable indefinitely but are no longer regenerated; `Last-Modified` freezes at end-of-month. The earliest v2 month is **July 2024**. Some archived months were generated before `episode.runtime`, `watching`, `completed` and `has_time` existed, and lack those keys. Months before December 2025 never get `has_time`.
 
 URL pattern:
 
@@ -1490,6 +1490,7 @@ Every `simkl_id` in `calendar` is guaranteed to have a matching `metadata` recor
     {
       "simkl_id": 3437,
       "date": "2026-07-20T04:00:00Z",
+      "has_time": true,
       "finale_type": null,
       "episode": {
         "season": 15,
@@ -1502,6 +1503,7 @@ Every `simkl_id` in `calendar` is guaranteed to have a matching `metadata` recor
     {
       "simkl_id": 3437,
       "date": "2026-07-27T04:00:00Z",
+      "has_time": true,
       "finale_type": 2,
       "episode": {
         "season": 15,
@@ -1553,6 +1555,8 @@ Every `simkl_id` in `calendar` is guaranteed to have a matching `metadata` recor
 }
 ```
 
+King of the Hill really airs at 12:00 AM Eastern. So its `date` is midnight and `has_time` is `true`. A midnight `date` alone doesn't mean the time is unknown: check `has_time`.
+
 ## `calendar[]` — the schedule
 
 **simkl_id** `integer` *required*
@@ -1561,7 +1565,21 @@ Simkl ID of the show or movie. **Join key into `metadata`** (as a string).
 
 **date** `string (ISO 8601, UTC)` *required*
 
-Air / release timestamp, **always UTC with a trailing `Z`** — e.g. `2026-07-20T04:00:00Z`. Convert to the user's local timezone for display. Entries are ordered chronologically.
+Air or release time, **always UTC with a trailing `Z`**, e.g. `2026-07-20T04:00:00Z`. Entries are ordered chronologically.
+
+It's the real time only when `has_time` isn't `false`. Then convert it to the user's timezone for display. When `has_time` is `false`, it's just midnight of the day: see [When only the day is known](#when-only-the-day-is-known).
+
+**has_time** `boolean`
+
+Tells you whether `date` has a real time. Check it before you show a time.
+
+| Value | Meaning | Show |
+| - | - | - |
+| `true` | `date` is the real air time. | The date and the time |
+| `false` | Only the day is known. `date` is midnight of that day in the title's home timezone. | The day only |
+| missing | The file was built before this field existed. | The date and the time, as before |
+
+Midnight can be a real time too, so don't guess from the clock. Movie entries are `false`: a movie has a release day, not a time. Only the v2 files have this field.
 
 **finale_type** `integer | null` *required*
 
@@ -1599,6 +1617,59 @@ Episode runtime in whole minutes. Type 4 null when no runtime is on file for tha
 **url** `string` *required*
 
 Absolute `simkl.com` URL for the episode.
+
+## When only the day is known
+
+When `has_time` is `false`, show the day only. Simkl knows the day but not the time, so `date` is just midnight of that day in the title's home timezone: `America/New_York` for TV and movies, `Asia/Tokyo` for everything in the anime file, anime movies included.
+
+**Example.** A TV episode with `"date": "2026-12-22T05:00:00Z"` and `"has_time": false`:
+
+* **Wrong:** a user in Los Angeles sees "Dec 21, 9:00 PM". Both the day and the time are wrong.
+* **Right:** everyone sees "Dec 22", without a time.
+
+When `has_time` is `false`:
+
+1. **Show the day only.** No clock time, no "airs in 3 hours", no "airing now".
+2. **Read the day in the home timezone,** not in the user's. Otherwise users elsewhere can see the wrong day.
+3. **Keep the entry for its whole day** when you filter for upcoming episodes. A plain `date >= now` check drops it just after midnight, before the user has seen it.
+4. **Don't use `date` as the reminder time.** Pick an hour late that day, for example 9 PM in the home timezone, and say "is out", not "airs now".
+
+```js JavaScript theme={"theme":{"light":"github-light","dark":"vesper"}}
+const HOME_ZONE = { tv: 'America/New_York', movie_release: 'America/New_York', anime: 'Asia/Tokyo' };
+
+// type is the file: 'tv', 'anime' or 'movie_release'. userZone is an IANA name, e.g. 'America/Los_Angeles'.
+function whenLabel(entry, type, userZone) {
+  const date = new Date(entry.date);
+  if (entry.has_time === false) {
+    // Only the day is known: read it in the title's home timezone
+    return date.toLocaleDateString('en-US', { timeZone: HOME_ZONE[type], month: 'short', day: 'numeric' });
+  }
+  return date.toLocaleString('en-US', { timeZone: userZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+whenLabel({ date: '2026-12-22T05:00:00Z', has_time: false }, 'tv', 'America/Los_Angeles');   // 'Dec 22'
+```
+
+```python Python theme={"theme":{"light":"github-light","dark":"vesper"}}
+from datetime import datetime
+from zoneinfo import ZoneInfo   # on Windows, also: pip install tzdata
+
+HOME_ZONE = {'tv': 'America/New_York', 'movie_release': 'America/New_York', 'anime': 'Asia/Tokyo'}
+
+def when_label(entry, file_type, user_zone):
+    """file_type is the file: 'tv', 'anime' or 'movie_release'. user_zone is an IANA name."""
+    date = datetime.fromisoformat(entry['date'].replace('Z', '+00:00'))
+    if entry.get('has_time') is False:
+        # Only the day is known: read it in the title's home timezone
+        day = date.astimezone(ZoneInfo(HOME_ZONE[file_type]))
+        return f"{day:%b} {day.day}"
+    local = date.astimezone(ZoneInfo(user_zone))
+    return f"{local:%b} {local.day}, {local.strftime('%I:%M %p').lstrip('0')}"
+
+when_label({'date': '2026-12-22T05:00:00Z', 'has_time': False}, 'tv', 'America/Los_Angeles')   # 'Dec 22'
+```
+
+**Test for `false` exactly.** Use `entry.has_time === false` (Python: `is False`), never `!entry.has_time`. Entries in older files have no `has_time`, and they must keep showing their time.
 
 ## `metadata{}` — the show library
 
@@ -1738,18 +1809,30 @@ const res = await fetch(`https://data.simkl.in/calendar/v2/tv.json?${PARAMS}`, {
 });
 const { calendar, metadata } = await res.json();
 
+const HOME_ZONE = 'America/New_York';            // tv.json; 'Asia/Tokyo' for anime.json
+const USER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const dayIn = (ms, zone) => new Date(ms).toLocaleDateString('en-CA', { timeZone: zone });   // 'YYYY-MM-DD'
+
 const now = Date.now();
+const today = dayIn(now, HOME_ZONE);
 const weekOut = now + 7 * 24 * 60 * 60 * 1000;
 
 const upcoming = calendar
   .filter(e => {
     const t = Date.parse(e.date);          // date is always UTC 'Z'
-    return t >= now && t <= weekOut;
+    if (t > weekOut) return false;
+    // has_time false: only the day is known, so keep the entry for its whole day
+    return e.has_time === false ? dayIn(t, HOME_ZONE) >= today : t >= now;
   })
   .map(e => {
     const show = metadata[e.simkl_id];     // join on simkl_id
+    const date = new Date(e.date);
     return {
-      airsAt:  new Date(e.date),
+      airsAt:  date,                       // for sorting only: with has_time false it's just the day's midnight
+      // has_time false: the day only, read in the home timezone. Otherwise day and time for the user.
+      when:    e.has_time === false
+        ? date.toLocaleDateString('en-US', { timeZone: HOME_ZONE, month: 'short', day: 'numeric' })
+        : date.toLocaleString('en-US', { timeZone: USER_ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
       title:   show.title,
       poster:  show.poster
         ? `https://wsrv.nl/?url=https://simkl.in/posters/${show.poster}_m.webp&q=90`
@@ -1765,7 +1848,10 @@ const upcoming = calendar
 ```python Python theme={"theme":{"light":"github-light","dark":"vesper"}}
 import requests
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo   # on Windows, also: pip install tzdata
 
+HOME = ZoneInfo('America/New_York')        # tv.json; ZoneInfo('Asia/Tokyo') for anime.json
+USER = ZoneInfo('America/Los_Angeles')     # the user's timezone
 PARAMS = {
     'client_id': 'YOUR_CLIENT_ID',
     'app-name': 'my-app-name',
@@ -1783,18 +1869,28 @@ data = r.json()
 calendar, metadata = data['calendar'], data['metadata']
 
 now = datetime.now(timezone.utc)
+today = now.astimezone(HOME).date()
 week_out = now + timedelta(days=7)
 
 upcoming = []
 for e in calendar:
     airs = datetime.fromisoformat(e['date'].replace('Z', '+00:00'))
-    if not (now <= airs <= week_out):
+    day_only = e.get('has_time') is False        # only the day is known
+    if airs > week_out:
+        continue
+    if day_only and airs.astimezone(HOME).date() < today:    # keep it for its whole day
+        continue
+    if not day_only and airs < now:
         continue
     show = metadata[str(e['simkl_id'])]          # keys are strings
     poster = show.get('poster')
     url = show['url']
+    day = airs.astimezone(HOME if day_only else USER)
     upcoming.append({
-        'airs_at': airs,
+        'airs_at': airs,                         # for sorting only: with has_time false it's just the day's midnight
+        # the day only, read in the home timezone; otherwise day and time for the user
+        'when':    f"{day:%b} {day.day}" if day_only
+                   else f"{day:%b} {day.day}, {day.strftime('%I:%M %p').lstrip('0')}",
         'title':   show['title'],
         'poster':  f"https://wsrv.nl/?url=https://simkl.in/posters/{poster}_m.webp&q=90"
                    if poster else 'https://simkl.in/poster_no_pic.png',
@@ -1807,7 +1903,7 @@ for e in calendar:
 
 > [!TIP]
 >
-> **Anime differs in two places.** `calendar[].episode` has no `season` key except on specials (`season: 0`), so use `episode.episode` alone, and `metadata` adds `title_romaji` and `anime_type`. Movie files, and anime movies, have no `episode` object at all — the `calendar` entry is just `simkl_id`, `date`, and `finale_type`.
+> **Anime differs in two places.** `calendar[].episode` has no `season` key except on specials (`season: 0`), so use `episode.episode` alone, and `metadata` adds `title_romaji` and `anime_type`. Movie files, and anime movies, have no `episode` object at all: a movie entry has just `simkl_id`, `date`, `has_time` and `finale_type`.
 
 
 # Introduction
@@ -5813,7 +5909,7 @@ Source: https://api.simkl.org/api-reference/simkl/create-list
 /openapi.json post /lists
 **Beta, PRO and VIP.** Needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), belonging to a Simkl **PRO or VIP** account. A free account gets `403 premium_only` here — a real error, unlike the `200` upgrade card that `GET /lists/{id}` returns. Full walkthrough: [Edit a custom list](/guides/custom-lists#edit-a-custom-list).
 
-Creates a list owned by the caller. `name` and `media_type` are required; `media_type` cannot change later.
+Creates a list owned by the caller. `name` and `media_type` are required; `media_type` cannot change later. Send `"pinned": true` to create it already pinned for you — see [Pin a list](/guides/custom-lists#pin-a-list).
 
 Returns `201` with the new list: the same fields as `GET /lists/{id}` (without `items`), plus `tags`, `private_tags`, `note` and `collaborators`. Add titles with [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items).
 
@@ -6579,7 +6675,7 @@ Note the block is nested one level deeper than the others on that endpoint:
 read `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is
 `favorites` (plural) while a list's own `type` is `favorite` (singular).
 
-**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
+**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. The one exception is the user's own pin: pinning or unpinning a list moves the user's timestamps, whoever owns the list. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
 
 
 # Movie details
@@ -7079,7 +7175,7 @@ Note the block is nested one level deeper than the others on that endpoint:
 read `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is
 `favorites` (plural) while a list's own `type` is `favorite` (singular).
 
-**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
+**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. The one exception is the user's own pin: pinning or unpinning a list moves the user's timestamps, whoever owns the list. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
 
 
 # Get the user's rated items, filtered by type and rating
@@ -8283,9 +8379,11 @@ Changes a list's details. **Send only what changes** — keys you leave out are 
 **`tags`, `private_tags` and `collaborators` replace the whole set.** Sending `"tags": ["new"]` leaves only `new`. To add one, read the current set from [`GET /lists/{id}`](/api-reference/simkl/get-list) and send it back with the addition.
 </Note>
 
-**Who may edit.** The owner, or a collaborator with the permission for each key sent: `name` needs `title`, `privacy` → `privacy`, `description` → `description`, `note` → `edit_private_notes`, `display_number` → `list_type` or `add`, `sort` → `default_sort`, `tags` → `public_tags`, `private_tags` → `private_tags`, `collaborators` → `full`. A missing permission is `403 no_access` naming the key.
+**Who may edit.** The owner, or a collaborator with the permission for each key sent: `name` needs `title`, `privacy` → `privacy`, `description` → `description`, `note` → `edit_private_notes`, `display_number` → `list_type` or `add`, `sort` → `default_sort`, `tags` → `public_tags`, `private_tags` → `private_tags`, `collaborators` → `full`. `pinned` needs no permission: anyone who can read the list may pin it. A missing permission is `403 no_access` naming the key.
 
-**List types.** A recommendation list keeps its name and takes no collaborators; a favorite list takes no collaborators; an auto list keeps its own sort. Each is `400 list_error`. **Treat recommendation lists as read-only:** Simkl builds and refreshes them, so don't offer rename, edit or delete on them — see [Which lists to offer](/api-reference/simkl/get-list#which-lists-to-offer).
+**List types.** A recommendation list keeps its name and takes no collaborators; a favorite list takes no collaborators; an auto list keeps its own sort. Each is `400 list_error`. **Treat recommendation lists as read-only:** Simkl builds and refreshes them, so don't offer rename, edit or delete on them (pinning them is fine) — see [Which lists to offer](/api-reference/simkl/get-list#which-lists-to-offer).
+
+**Pinning.** `"pinned": true` pins the list for you, and `false` unpins it. The pin is yours alone: nobody else sees it, and the owner isn't affected. You can pin any list you can read, of any type. It sets a value, it doesn't toggle, so sending the same value again is a `200` that changes nothing. If the body also has a key you may not change, the whole request is refused and the pin isn't saved. The answer doesn't include `pinned`: read it from [`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for your own account, where pinned lists come first, newest pin first. A pin doesn't change the list's `updated_at`. It moves `custom_lists` in `/sync/activities` for you, in the bucket of the list's type, even on someone else's list. See [Pin a list](/guides/custom-lists#pin-a-list).
 
 **Activity.** Any change moves `custom_lists` in [`/sync/activities`](/api-reference/simkl/get-activities); an edit that changes nothing does not. Save the new timestamps after writing, so your next check does not refetch the list you just changed — see [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
 
@@ -12500,6 +12598,16 @@ For broader Simkl product news — apps, features, releases — follow [**@Simkl
 
 Use the **filter** in the right rail to narrow this changelog by tag.
 
+**2026-12-21**
+
+has_time in the v2 calendar files
+
+New feature
+
+**`has_time` in the v2 calendar files**
+
+Every `calendar[]` entry in the [v2 calendar files](/api-reference/calendar) has `has_time`, right after `date`. When it's `false`, only the day is known: show the day without a time, so users in other timezones don't see a wrong day or a made-up time. Nothing else changed, so existing apps keep working. See [When only the day is known](/api-reference/calendar#when-only-the-day-is-known).
+
 **2026-12-19**
 
 Other TMDB and MAL entries of a title, TMDB numbers on episodes, specials count
@@ -13349,6 +13457,7 @@ Plus the `1970-01-01T00:00:01Z` placeholder for *"watched, date unknown"* — se
 | [`GET /calendar/{type}.json`](/api-reference/calendar) *(CDN)* | `[*].date` | `ISO_WITH_OFFSET` | Episode-level air time. |
 | [`GET /calendar/{type}.json`](/api-reference/calendar) *(CDN)* | `[*].release_date` | `DATE_ONLY` | Catalog release date alongside the air-time entry. |
 | [`GET /calendar/{year}/{month}/{type}.json`](/api-reference/calendar) *(CDN)* | same as rolling calendar | mixed | Same shape, different month window. |
+| [`GET /calendar/v2/{type}.json`](/api-reference/calendar), [`GET /calendar/v2/{year}/{month}/{type}.json`](/api-reference/calendar) *(CDN)* | `calendar[*].date` | `ISO_UTC_Z` | A real time only when `has_time` isn't `false`. With `false`, only the day is known: see [When only the day is known](/api-reference/calendar#when-only-the-day-is-known). |
 | Every catalog endpoint | `year` | `YEAR_ONLY` (integer) | Release year as an int — convenient for filtering. |
 
 > [!NOTE]
@@ -16586,6 +16695,7 @@ Seven endpoints write. Every one needs an [AUTH V2](/api-reference/auth-v2) toke
 | - | - |
 | Create a list | [`POST /lists`](/api-reference/simkl/create-list) |
 | Rename it, describe it, tag it, share it, change its privacy or order | [`POST /lists/{id}`](/api-reference/simkl/update-list) |
+| Pin or unpin it | [`POST /lists/{id}`](/api-reference/simkl/update-list) with `pinned` — see [Pin a list](#pin-a-list) |
 | Delete it | [`DELETE /lists/{id}`](/api-reference/simkl/delete-list) |
 | Add titles, move them, set their notes | [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items) |
 | Remove titles | [`POST /lists/{id}/items/remove`](/api-reference/simkl/remove-list-items) |
@@ -16682,6 +16792,29 @@ Collaborators are set on [`POST /lists/{id}`](/api-reference/simkl/update-list) 
 
 [`POST /lists/favorites`](/api-reference/simkl/add-favorites) is the shortcut for favorites: each title goes to the user's favorite list of its own media type, created on the first favorite of that type.
 
+### Pin a list
+
+A pin keeps a list at the top of the user's own lists. Send `"pinned": true` to [`POST /lists/{id}`](/api-reference/simkl/update-list), and `"pinned": false` to unpin:
+
+```bash theme={"theme":{"light":"github-light","dark":"vesper"}}
+curl -X POST "https://api.simkl.com/lists/239040?client_id=YOUR_CLIENT_ID&app-name=my-app-name&app-version=1.0" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "User-Agent: my-app-name/1.0" \
+  -H "Content-Type: application/json" \
+  -d '{"pinned": true}'
+```
+
+* **The pin belongs to the user, not to the list.** Nobody else sees it, and the list's owner is not affected.
+* **It needs no permission on the list.** The user can pin any list they can read, of any type, including recommendation, auto and favorite lists. A private list they can't open answers `403 private_list`.
+* **It needs what every list write needs:** an AUTH V2 token with `media:write`, on a PRO or VIP account.
+* **It sets a value, it doesn't toggle.** Sending the same value again is a `200` and changes nothing. The strings `"true"` and `"false"` work too. Anything else is a `400`: *pinned must be true or false*.
+* **Send it alone, or only with keys the user may change.** If the request also has a key the user may not change, the whole request is refused and the pin isn't saved.
+* **The answer doesn't contain `pinned`.** Read it from [`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for the user's own account. There, pinned lists come first under any sort, newest pin first.
+* **Someone else's list shows there only if the user follows it or collaborates on it**, and your app asks for those with `?followed=true` or `?collaborants=true`. Pinning any other list saves the pin, but it won't show in the user's lists.
+* **A new list can start pinned.** Send `"pinned": true` with [`POST /lists`](/api-reference/simkl/create-list).
+
+A pin does not change the list's `updated_at`. It moves the user's own `custom_lists` in [`/sync/activities`](/guides/sync#custom-lists-have-their-own-timestamps), in the bucket of that list's type, even when someone else owns the list. Pinning on simkl.com does the same.
+
 ## Fetch lazily, cache locally
 
 Custom Lists are the easiest endpoint on the API to over-call, because the natural UI — a screen of lists, each opening into its items — invites a fetch per screen. Three rules keep an app that browses lists constantly down to a handful of requests a day. A service that runs without a user in front of it has stricter rules — see [Syncing lists from a background service](#syncing-lists-from-a-service).
@@ -16714,6 +16847,8 @@ Two signals, in increasing precision:
 | `updated_at` on each list from `GET /lists/user/{userId}` | **Which** list changed |
 
 So the cheap loop is: poll activities → if the bucket moved, refetch the *index* → compare each list's `updated_at` against your cached copy → refetch only the lists whose timestamp moved, and only when the user opens them.
+
+**A pin doesn't move `updated_at`.** When the user pins or unpins a list, the activity bucket moves but the list's `updated_at` stays the same. Take `pinned` from the index you just refetched, and don't refetch the list itself.
 
 Beyond that, refresh on an explicit pull-to-refresh and nothing else. There is no need for a timer.
 
@@ -19543,9 +19678,11 @@ Read `custom_lists.lists.all`, not `custom_lists.all` — the extra level leaves
 | `recommendations` | A recommendation list changed. All recommendation kinds share this bucket |
 | `auto` | The user changed an **auto list's settings**. Not when its contents refresh — see below |
 
+**Pins move them too.** When the user pins or unpins a list, the bucket of that list's type moves, and `all` with it. The list's own `updated_at` stays the same. Pinning on simkl.com does the same.
+
 **Your own [writes](/guides/custom-lists#edit-a-custom-list) move these timestamps too.** After writing, save the new values into your snapshot, or your next poll will refetch the list you just changed.
 
-**These timestamps belong to the list's owner.** Any change to a list — by the owner or a collaborator — moves the owner's `custom_lists`. A user who follows or collaborates on someone else's list sees nothing move when that list changes; see [lists the timestamp does not cover](/guides/custom-lists#syncing-lists-from-a-service).
+**These timestamps belong to the list's owner.** Any change to a list — by the owner or a collaborator — moves the owner's `custom_lists`. A user who follows or collaborates on someone else's list sees nothing move when that list changes; see [lists the timestamp does not cover](/guides/custom-lists#syncing-lists-from-a-service). The one exception is the user's own pin: pinning or unpinning a list moves the user's own `custom_lists`, whoever owns the list.
 
 **This is the gate the Custom Lists endpoints did not previously have.** It is already in the snapshot you save every poll, so compare it with the saved copy and only refetch lists when it moves. That is the difference between polling a user's lists on a timer and touching them a handful of times a day.
 

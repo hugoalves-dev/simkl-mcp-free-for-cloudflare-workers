@@ -3780,7 +3780,7 @@
         "description": "One airing or release.",
         "properties": {
           "date": {
-            "description": "Air or release time, **always UTC** with a trailing `Z`. Convert to the user's timezone for display.",
+            "description": "Air or release time, **always UTC** with a trailing `Z`. It is the real time only when `has_time` isn't `false`; then convert it to the user's timezone for display. When `has_time` is `false`, it is midnight of the day in the title's home timezone: show only that day.",
             "example": "2026-11-05T22:00:00Z",
             "format": "date-time",
             "type": "string"
@@ -3800,6 +3800,11 @@
               "integer",
               "null"
             ]
+          },
+          "has_time": {
+            "description": "Whether `date` is a real air time. `true`: show the date and the time. `false`: only the day is known, and `date` is midnight of that day in the title's home timezone (`America/New_York` for TV and movies, `Asia/Tokyo` for the anime file); show the day only, read in that timezone. Missing: the file was built before this field existed; treat it like `true`. Midnight can be a real time too, so check this field, not the clock. Movie entries are `false`. See [When only the day is known](/api-reference/calendar#when-only-the-day-is-known).",
+            "example": true,
+            "type": "boolean"
           },
           "simkl_id": {
             "description": "Simkl ID of the title. The join key into `metadata`, whose keys are strings.",
@@ -4258,7 +4263,7 @@
             "type": "array"
           },
           "pinned": {
-            "description": "Whether the owner has pinned this list. **Type 2 null** -- this field is omitted entirely unless you are reading your own library, so treat a missing `pinned` as \"not applicable\" rather than `false`. See [Null and missing values](/conventions/null-values).",
+            "description": "Whether **you** pinned this list, on your own lists and on lists you follow or collaborate on. Pinned lists come first here, newest pin first. Pin or unpin with `pinned` on [`POST /lists/{id}`](/api-reference/simkl/update-list). **Type 2 null** -- this field is omitted entirely unless you are reading your own library, so treat a missing `pinned` as \"not applicable\" rather than `false`. See [Null and missing values](/conventions/null-values).",
             "example": false,
             "type": "boolean"
           },
@@ -5499,6 +5504,22 @@
           "note": {
             "description": "The owner's private note on the whole list — never shown to other users. `\"\"` clears it.",
             "type": "string"
+          },
+          "pinned": {
+            "description": "Pin the list for yourself (`true`) or unpin it (`false`). A JSON boolean, or the strings `\"true\"` / `\"false\"`; anything else is a `400`. The pin is yours alone: nobody else sees it, and it needs no permission on the list. See [Pin a list](/guides/custom-lists#pin-a-list).",
+            "example": true,
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "enum": [
+                  "true",
+                  "false"
+                ],
+                "type": "string"
+              }
+            ]
           },
           "privacy": {
             "description": "Who can read the list. **Public is the default:** a list created without `privacy` is public, and your create form should preselect Public too. `unlisted` and `private` are for when the user picks them. On an edit, leaving it out keeps the current value. See [What `privacy` controls](/guides/custom-lists#what-privacy-actually-controls).",
@@ -12194,6 +12215,7 @@
                             "url": "https://simkl.com/anime/2754038/steel-ball-run-jojo-no-kimyou-na-bouken/episode-7/"
                           },
                           "finale_type": null,
+                          "has_time": true,
                           "simkl_id": 2754038
                         },
                         {
@@ -12205,6 +12227,7 @@
                             "url": "https://simkl.com/anime/2754038/steel-ball-run-jojo-no-kimyou-na-bouken/episode-8/"
                           },
                           "finale_type": null,
+                          "has_time": true,
                           "simkl_id": 2754038
                         }
                       ],
@@ -12282,6 +12305,7 @@
                         {
                           "date": "2026-11-06T05:00:00Z",
                           "finale_type": null,
+                          "has_time": false,
                           "simkl_id": 2040719
                         }
                       ],
@@ -12360,6 +12384,7 @@
                             "url": "https://simkl.com/tv/513266/taskmaster/season-22/episode-9/"
                           },
                           "finale_type": null,
+                          "has_time": true,
                           "simkl_id": 513266
                         },
                         {
@@ -12372,6 +12397,7 @@
                             "url": "https://simkl.com/tv/513266/taskmaster/season-22/episode-10/"
                           },
                           "finale_type": 2,
+                          "has_time": true,
                           "simkl_id": 513266
                         }
                       ],
@@ -12614,6 +12640,7 @@
                             "url": "https://simkl.com/tv/1535318/the-legend-of-hanuman/season-7/episode-1/"
                           },
                           "finale_type": null,
+                          "has_time": true,
                           "simkl_id": 1535318
                         },
                         {
@@ -12626,6 +12653,7 @@
                             "url": "https://simkl.com/tv/1535318/the-legend-of-hanuman/season-7/episode-8/"
                           },
                           "finale_type": 2,
+                          "has_time": true,
                           "simkl_id": 1535318
                         }
                       ],
@@ -14238,7 +14266,7 @@
     },
     "/lists": {
       "post": {
-        "description": "**Beta, PRO and VIP.** Needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), belonging to a Simkl **PRO or VIP** account. A free account gets `403 premium_only` here — a real error, unlike the `200` upgrade card that `GET /lists/{id}` returns. Full walkthrough: [Edit a custom list](/guides/custom-lists#edit-a-custom-list).\n\nCreates a list owned by the caller. `name` and `media_type` are required; `media_type` cannot change later.\n\nReturns `201` with the new list: the same fields as `GET /lists/{id}` (without `items`), plus `tags`, `private_tags`, `note` and `collaborators`. Add titles with [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items).\n\n<Tip>\n**New lists are public — make Public the default in your app too.** Leave `privacy` out, or send `\"public\"`, and the list is public. In a create form, preselect **Public** and offer Unlisted and Private as choices the user makes; don't start new lists as private.\n</Tip>\n\nPlan limits apply when the list is created: **30 lists on PRO, 1,000 on VIP** (`403 max_lists`). See [Account limits](/api-reference/lists#account-limits).",
+        "description": "**Beta, PRO and VIP.** Needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), belonging to a Simkl **PRO or VIP** account. A free account gets `403 premium_only` here — a real error, unlike the `200` upgrade card that `GET /lists/{id}` returns. Full walkthrough: [Edit a custom list](/guides/custom-lists#edit-a-custom-list).\n\nCreates a list owned by the caller. `name` and `media_type` are required; `media_type` cannot change later. Send `\"pinned\": true` to create it already pinned for you — see [Pin a list](/guides/custom-lists#pin-a-list).\n\nReturns `201` with the new list: the same fields as `GET /lists/{id}` (without `items`), plus `tags`, `private_tags`, `note` and `collaborators`. Add titles with [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items).\n\n<Tip>\n**New lists are public — make Public the default in your app too.** Leave `privacy` out, or send `\"public\"`, and the list is public. In a create form, preselect **Public** and offer Unlisted and Private as choices the user makes; don't start new lists as private.\n</Tip>\n\nPlan limits apply when the list is created: **30 lists on PRO, 1,000 on VIP** (`403 max_lists`). See [Account limits](/api-reference/lists#account-limits).",
         "operationId": "create-list",
         "parameters": [
           {
@@ -14853,7 +14881,7 @@
     },
     "/lists/user/{userId}": {
       "get": {
-        "description": "Returns the custom lists belonging to one user, with pagination.\n\n**Beta.** The shape may still change; this page is updated when it does.\n\nViewing your own account returns your private and unlisted lists too, and adds `pinned` and `permissions` to each one — `permissions` says what you may do with the list. Viewing someone else's returns only what they have made visible, without either field.\n\n### Requires a PRO or VIP account\n\nCustom lists is a paid feature. The request must carry an access token belonging to a **Simkl PRO or VIP** user -- there is no anonymous access, because an anonymous caller is treated as a free account.\n\nA free or anonymous caller does not get an error status. The response is **HTTP 200** carrying a `premium_only` body instead of list data:\n\n```json\n{\n  \"error\": \"premium_only\",\n  \"message\": \"Custom list items are available to Simkl PRO and VIP members only.\",\n  \"item\": {\n    \"title\": \"Upgrade to Simkl PRO/VIP to unlock this list\",\n    \"description\": \"Subscribe to Simkl PRO or VIP to view this list\",\n    \"poster\": \"https://simkl.in/poster_upgrade.webp\"\n  }\n}\n```\n\nThree things to know about it, because each one breaks a naive client:\n\n- `error` is lowercase `premium_only`.\n- There is **no `items` array and no `pagination` object**. This is a different response shape, not a degraded one, so `items` is undefined rather than empty.\n- `item` is singular and renderable -- it has a title, a description and a real poster URL, so you can drop it straight into your list view instead of leaving the user with a blank screen.\n\n**Check for an `error` key on a 200 before reading `items`.** A client that branches only on the status code will treat this as a successful list and render the placeholder as though it were real content.\n\n### Sorting\n\n`sort` here **is** validated against a fixed set, unlike `GET /lists/{id}`. An unrecognised value is a `400` rather than a silent fallback.\n\n### When to call this\n\n**Do not poll this endpoint on a timer.** `GET /sync/activities` carries a\n`custom_lists.lists` block whose `all` moves whenever any of the user's lists\nchanges, so one cheap call answers \"is a refetch needed?\" without touching the\nlists at all.\n\nIt also breaks down by kind -- `regular`, `favorites`, `recommendations`,\n`auto` -- so you can refresh only the kind that changed. A user favouriting a\nsingle show moves `favorites` and nothing else.\n\nNote the block is nested one level deeper than the others on that endpoint:\nread `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is\n`favorites` (plural) while a list's own `type` is `favorite` (singular).\n\n**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).\n",
+        "description": "Returns the custom lists belonging to one user, with pagination.\n\n**Beta.** The shape may still change; this page is updated when it does.\n\nViewing your own account returns your private and unlisted lists too, and adds `pinned` and `permissions` to each one — `permissions` says what you may do with the list. Viewing someone else's returns only what they have made visible, without either field.\n\n### Requires a PRO or VIP account\n\nCustom lists is a paid feature. The request must carry an access token belonging to a **Simkl PRO or VIP** user -- there is no anonymous access, because an anonymous caller is treated as a free account.\n\nA free or anonymous caller does not get an error status. The response is **HTTP 200** carrying a `premium_only` body instead of list data:\n\n```json\n{\n  \"error\": \"premium_only\",\n  \"message\": \"Custom list items are available to Simkl PRO and VIP members only.\",\n  \"item\": {\n    \"title\": \"Upgrade to Simkl PRO/VIP to unlock this list\",\n    \"description\": \"Subscribe to Simkl PRO or VIP to view this list\",\n    \"poster\": \"https://simkl.in/poster_upgrade.webp\"\n  }\n}\n```\n\nThree things to know about it, because each one breaks a naive client:\n\n- `error` is lowercase `premium_only`.\n- There is **no `items` array and no `pagination` object**. This is a different response shape, not a degraded one, so `items` is undefined rather than empty.\n- `item` is singular and renderable -- it has a title, a description and a real poster URL, so you can drop it straight into your list view instead of leaving the user with a blank screen.\n\n**Check for an `error` key on a 200 before reading `items`.** A client that branches only on the status code will treat this as a successful list and render the placeholder as though it were real content.\n\n### Sorting\n\n`sort` here **is** validated against a fixed set, unlike `GET /lists/{id}`. An unrecognised value is a `400` rather than a silent fallback.\n\n### When to call this\n\n**Do not poll this endpoint on a timer.** `GET /sync/activities` carries a\n`custom_lists.lists` block whose `all` moves whenever any of the user's lists\nchanges, so one cheap call answers \"is a refetch needed?\" without touching the\nlists at all.\n\nIt also breaks down by kind -- `regular`, `favorites`, `recommendations`,\n`auto` -- so you can refresh only the kind that changed. A user favouriting a\nsingle show moves `favorites` and nothing else.\n\nNote the block is nested one level deeper than the others on that endpoint:\nread `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is\n`favorites` (plural) while a list's own `type` is `favorite` (singular).\n\n**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. The one exception is the user's own pin: pinning or unpinning a list moves the user's timestamps, whoever owns the list. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).\n",
         "operationId": "get-user-lists",
         "parameters": [
           {
@@ -15312,7 +15340,7 @@
         }
       },
       "get": {
-        "description": "Returns a custom list's metadata and its items.\n\n**Beta.** The shape may still change; this page is updated when it does.\n\nTo create or change a list, see [Edit a custom list](/guides/custom-lists#edit-a-custom-list). The response carries the list's `tags` and `collaborators`, and — for the owner and collaborators allowed to see them — its `private_tags`, its `note` and each title's private note.\n\n### Requires a PRO or VIP account\n\nCustom lists is a paid feature. The request must carry an access token belonging to a **Simkl PRO or VIP** user -- there is no anonymous access, because an anonymous caller is treated as a free account.\n\nA free or anonymous caller does not get an error status. The response is **HTTP 200** carrying a `premium_only` body instead of list data:\n\n```json\n{\n  \"error\": \"premium_only\",\n  \"message\": \"Custom list items are available to Simkl PRO and VIP members only.\",\n  \"item\": {\n    \"title\": \"Upgrade to Simkl PRO/VIP to unlock this list\",\n    \"description\": \"Subscribe to Simkl PRO or VIP to view this list\",\n    \"poster\": \"https://simkl.in/poster_upgrade.webp\"\n  }\n}\n```\n\nThree things to know about it, because each one breaks a naive client:\n\n- `error` is lowercase `premium_only`.\n- There is **no `items` array and no `pagination` object**. This is a different response shape, not a degraded one, so `items` is undefined rather than empty.\n- `item` is singular and renderable -- it has a title, a description and a real poster URL, so you can drop it straight into your list view instead of leaving the user with a blank screen.\n\n**Check for an `error` key on a 200 before reading `items`.** A client that branches only on the status code will treat this as a successful list and render the placeholder as though it were real content.\n\n### A missing list is indistinguishable\n\nThe tier check runs before the list is looked up, so for a free or anonymous caller **a list ID that does not exist returns the same 200 `premium_only` body as a list that does**. You cannot tell them apart without a PRO token. With a PRO or VIP token an unknown ID is a normal `404`.\n\n### Sorting\n\n`sort` here is **not** validated against a fixed list, unlike `GET /lists/user/{userId}`. An unrecognised value does not error -- it falls back to the list's own ordering. Omit `sort` to use the order the list owner chose, which is usually what you want.\n\nSorts that depend on a viewer's own watch data resolve against the **list owner**, not the caller, so the same list looks the same to everyone and stays shareable.\n\n<a id=\"which-lists-to-offer\" />\n\n### Which lists to offer in an \"Add to list\" menu\n\nThis response does not say what the signed-in user may do with the list. Build an \"Add to list\" menu from\n[`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for the signed-in user, with `collaborants=true`, and\noffer a list only when **all three** hold:\n\n| Check | Offer the list when |\n|---|---|\n| `permissions` | Contains `full` or `add`. (A \"Remove from list\" action needs `full` or `delete`.) |\n| `type` | Is **not** `recommendations` and **not** `auto`. |\n| `media_type` | Matches the title: `movies` for a movie, `tv` for a show, `anime` for an anime. A title of another type is not added — it comes back in `wrong_type`. |\n\n`permissions` alone is not enough: it is `[\"full\"]` on **every** list the user owns, recommendation and auto lists included.\n\n**Recommendation lists are not editable.** Simkl builds and refreshes them for the user, so show them read-only: no add,\nremove, reorder, rename or delete. **Auto lists** take their titles from saved Discover rules — adding to one is refused\nwith `400 list_error`. **Favorites** have their own action, a heart that calls\n[`POST /lists/favorites`](/api-reference/simkl/add-favorites), rather than a menu entry.\n\n### When to call this\n\n**Do not poll this endpoint on a timer.** `GET /sync/activities` carries a\n`custom_lists.lists` block whose `all` moves whenever any of the user's lists\nchanges, so one cheap call answers \"is a refetch needed?\" without touching the\nlists at all.\n\nIt also breaks down by kind -- `regular`, `favorites`, `recommendations`,\n`auto` -- so you can refresh only the kind that changed. A user favouriting a\nsingle show moves `favorites` and nothing else.\n\nNote the block is nested one level deeper than the others on that endpoint:\nread `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is\n`favorites` (plural) while a list's own `type` is `favorite` (singular).\n\n**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).\n",
+        "description": "Returns a custom list's metadata and its items.\n\n**Beta.** The shape may still change; this page is updated when it does.\n\nTo create or change a list, see [Edit a custom list](/guides/custom-lists#edit-a-custom-list). The response carries the list's `tags` and `collaborators`, and — for the owner and collaborators allowed to see them — its `private_tags`, its `note` and each title's private note.\n\n### Requires a PRO or VIP account\n\nCustom lists is a paid feature. The request must carry an access token belonging to a **Simkl PRO or VIP** user -- there is no anonymous access, because an anonymous caller is treated as a free account.\n\nA free or anonymous caller does not get an error status. The response is **HTTP 200** carrying a `premium_only` body instead of list data:\n\n```json\n{\n  \"error\": \"premium_only\",\n  \"message\": \"Custom list items are available to Simkl PRO and VIP members only.\",\n  \"item\": {\n    \"title\": \"Upgrade to Simkl PRO/VIP to unlock this list\",\n    \"description\": \"Subscribe to Simkl PRO or VIP to view this list\",\n    \"poster\": \"https://simkl.in/poster_upgrade.webp\"\n  }\n}\n```\n\nThree things to know about it, because each one breaks a naive client:\n\n- `error` is lowercase `premium_only`.\n- There is **no `items` array and no `pagination` object**. This is a different response shape, not a degraded one, so `items` is undefined rather than empty.\n- `item` is singular and renderable -- it has a title, a description and a real poster URL, so you can drop it straight into your list view instead of leaving the user with a blank screen.\n\n**Check for an `error` key on a 200 before reading `items`.** A client that branches only on the status code will treat this as a successful list and render the placeholder as though it were real content.\n\n### A missing list is indistinguishable\n\nThe tier check runs before the list is looked up, so for a free or anonymous caller **a list ID that does not exist returns the same 200 `premium_only` body as a list that does**. You cannot tell them apart without a PRO token. With a PRO or VIP token an unknown ID is a normal `404`.\n\n### Sorting\n\n`sort` here is **not** validated against a fixed list, unlike `GET /lists/user/{userId}`. An unrecognised value does not error -- it falls back to the list's own ordering. Omit `sort` to use the order the list owner chose, which is usually what you want.\n\nSorts that depend on a viewer's own watch data resolve against the **list owner**, not the caller, so the same list looks the same to everyone and stays shareable.\n\n<a id=\"which-lists-to-offer\" />\n\n### Which lists to offer in an \"Add to list\" menu\n\nThis response does not say what the signed-in user may do with the list. Build an \"Add to list\" menu from\n[`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for the signed-in user, with `collaborants=true`, and\noffer a list only when **all three** hold:\n\n| Check | Offer the list when |\n|---|---|\n| `permissions` | Contains `full` or `add`. (A \"Remove from list\" action needs `full` or `delete`.) |\n| `type` | Is **not** `recommendations` and **not** `auto`. |\n| `media_type` | Matches the title: `movies` for a movie, `tv` for a show, `anime` for an anime. A title of another type is not added — it comes back in `wrong_type`. |\n\n`permissions` alone is not enough: it is `[\"full\"]` on **every** list the user owns, recommendation and auto lists included.\n\n**Recommendation lists are not editable.** Simkl builds and refreshes them for the user, so show them read-only: no add,\nremove, reorder, rename or delete. **Auto lists** take their titles from saved Discover rules — adding to one is refused\nwith `400 list_error`. **Favorites** have their own action, a heart that calls\n[`POST /lists/favorites`](/api-reference/simkl/add-favorites), rather than a menu entry.\n\n### When to call this\n\n**Do not poll this endpoint on a timer.** `GET /sync/activities` carries a\n`custom_lists.lists` block whose `all` moves whenever any of the user's lists\nchanges, so one cheap call answers \"is a refetch needed?\" without touching the\nlists at all.\n\nIt also breaks down by kind -- `regular`, `favorites`, `recommendations`,\n`auto` -- so you can refresh only the kind that changed. A user favouriting a\nsingle show moves `favorites` and nothing else.\n\nNote the block is nested one level deeper than the others on that endpoint:\nread `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is\n`favorites` (plural) while a list's own `type` is `favorite` (singular).\n\n**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. The one exception is the user's own pin: pinning or unpinning a list moves the user's timestamps, whoever owns the list. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).\n",
         "operationId": "get-list",
         "parameters": [
           {
@@ -15885,7 +15913,7 @@
         }
       },
       "post": {
-        "description": "**Beta, PRO and VIP.** Needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), belonging to a Simkl **PRO or VIP** account. A free account gets `403 premium_only` here — a real error, unlike the `200` upgrade card that `GET /lists/{id}` returns. Full walkthrough: [Edit a custom list](/guides/custom-lists#edit-a-custom-list).\n\nChanges a list's details. **Send only what changes** — keys you leave out are kept, and an edit that changes nothing is still a `200`. `media_type` cannot be changed. Titles are edited with [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items), not here.\n\n<Note>\n**`tags`, `private_tags` and `collaborators` replace the whole set.** Sending `\"tags\": [\"new\"]` leaves only `new`. To add one, read the current set from [`GET /lists/{id}`](/api-reference/simkl/get-list) and send it back with the addition.\n</Note>\n\n**Who may edit.** The owner, or a collaborator with the permission for each key sent: `name` needs `title`, `privacy` → `privacy`, `description` → `description`, `note` → `edit_private_notes`, `display_number` → `list_type` or `add`, `sort` → `default_sort`, `tags` → `public_tags`, `private_tags` → `private_tags`, `collaborators` → `full`. A missing permission is `403 no_access` naming the key.\n\n**List types.** A recommendation list keeps its name and takes no collaborators; a favorite list takes no collaborators; an auto list keeps its own sort. Each is `400 list_error`. **Treat recommendation lists as read-only:** Simkl builds and refreshes them, so don't offer rename, edit or delete on them — see [Which lists to offer](/api-reference/simkl/get-list#which-lists-to-offer).\n\n**Activity.** Any change moves `custom_lists` in [`/sync/activities`](/api-reference/simkl/get-activities); an edit that changes nothing does not. Save the new timestamps after writing, so your next check does not refetch the list you just changed — see [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).",
+        "description": "**Beta, PRO and VIP.** Needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), belonging to a Simkl **PRO or VIP** account. A free account gets `403 premium_only` here — a real error, unlike the `200` upgrade card that `GET /lists/{id}` returns. Full walkthrough: [Edit a custom list](/guides/custom-lists#edit-a-custom-list).\n\nChanges a list's details. **Send only what changes** — keys you leave out are kept, and an edit that changes nothing is still a `200`. `media_type` cannot be changed. Titles are edited with [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items), not here.\n\n<Note>\n**`tags`, `private_tags` and `collaborators` replace the whole set.** Sending `\"tags\": [\"new\"]` leaves only `new`. To add one, read the current set from [`GET /lists/{id}`](/api-reference/simkl/get-list) and send it back with the addition.\n</Note>\n\n**Who may edit.** The owner, or a collaborator with the permission for each key sent: `name` needs `title`, `privacy` → `privacy`, `description` → `description`, `note` → `edit_private_notes`, `display_number` → `list_type` or `add`, `sort` → `default_sort`, `tags` → `public_tags`, `private_tags` → `private_tags`, `collaborators` → `full`. `pinned` needs no permission: anyone who can read the list may pin it. A missing permission is `403 no_access` naming the key.\n\n**List types.** A recommendation list keeps its name and takes no collaborators; a favorite list takes no collaborators; an auto list keeps its own sort. Each is `400 list_error`. **Treat recommendation lists as read-only:** Simkl builds and refreshes them, so don't offer rename, edit or delete on them (pinning them is fine) — see [Which lists to offer](/api-reference/simkl/get-list#which-lists-to-offer).\n\n**Pinning.** `\"pinned\": true` pins the list for you, and `false` unpins it. The pin is yours alone: nobody else sees it, and the owner isn't affected. You can pin any list you can read, of any type. It sets a value, it doesn't toggle, so sending the same value again is a `200` that changes nothing. If the body also has a key you may not change, the whole request is refused and the pin isn't saved. The answer doesn't include `pinned`: read it from [`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for your own account, where pinned lists come first, newest pin first. A pin doesn't change the list's `updated_at`. It moves `custom_lists` in `/sync/activities` for you, in the bucket of the list's type, even on someone else's list. See [Pin a list](/guides/custom-lists#pin-a-list).\n\n**Activity.** Any change moves `custom_lists` in [`/sync/activities`](/api-reference/simkl/get-activities); an edit that changes nothing does not. Save the new timestamps after writing, so your next check does not refetch the list you just changed — see [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).",
         "operationId": "update-list",
         "parameters": [
           {
@@ -15931,6 +15959,12 @@
                       "asc"
                     ],
                     "tags": []
+                  }
+                },
+                "pin_list": {
+                  "summary": "Pin a list for yourself",
+                  "value": {
+                    "pinned": true
                   }
                 }
               },
@@ -15985,6 +16019,46 @@
                         "avatar": "https://us.simkl.in/img_tv/ico_profile_guest.png",
                         "id": 8199460,
                         "name": "testweek"
+                      }
+                    }
+                  },
+                  "pin_list": {
+                    "description": "The answer is the list as usual, without `pinned`. Read the pin back from `GET /lists/user/{userId}`.",
+                    "summary": "Pin a list for yourself",
+                    "value": {
+                      "collaborators": [],
+                      "counts": {
+                        "collaborators": 0,
+                        "comments": 0,
+                        "followers": 0,
+                        "items": 0,
+                        "likes": 0
+                      },
+                      "created_at": "2026-12-21T18:41:41Z",
+                      "description": {
+                        "full": null,
+                        "short": null
+                      },
+                      "display_number": false,
+                      "id": 261100,
+                      "media_type": "movies",
+                      "name": "Weekend movies",
+                      "note": null,
+                      "privacy": "public",
+                      "private_tags": [],
+                      "slug": "weekend-movies",
+                      "sort": [
+                        "position",
+                        "asc"
+                      ],
+                      "tags": [],
+                      "top_items": [],
+                      "type": "regular",
+                      "updated_at": "2026-12-21T18:41:41Z",
+                      "user": {
+                        "avatar": "https://simkl.in/avatars/81/8199460_100.jpg?1796352520",
+                        "id": 8199460,
+                        "name": "Mike"
                       }
                     }
                   }
@@ -16098,6 +16172,11 @@
             "label": "edit_list",
             "lang": "curl",
             "source": "curl -X POST 'https://api.simkl.com/lists/239084?client_id=YOUR_CLIENT_ID&app-name=my-app-name&app-version=1.0' \\\n  -H 'User-Agent: my-app-name/1.0' \\\n  -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n  \"name\": \"Movies to rewatch in 2027\",\n  \"privacy\": \"private\",\n  \"display_number\": \"false\",\n  \"sort\": [\n    \"position\",\n    \"asc\"\n  ],\n  \"description\": {\n    \"short\": \"Next year'\\''s comfort films\"\n  },\n  \"tags\": [],\n  \"note\": \"\"\n}'"
+          },
+          {
+            "label": "pin_list",
+            "lang": "curl",
+            "source": "curl -X POST 'https://api.simkl.com/lists/261100?client_id=YOUR_CLIENT_ID&app-name=my-app-name&app-version=1.0' \\\n  -H 'User-Agent: my-app-name/1.0' \\\n  -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\n  \"pinned\": true\n}'"
           }
         ],
         "x-mint": {
