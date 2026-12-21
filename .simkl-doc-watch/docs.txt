@@ -5541,7 +5541,7 @@ An episode can be named by its own ID instead of its number: `ids.tmdb` (the TMD
 
 Season and episode numbers are read as Simkl's own. Add `use_tmdb_seasons: true` to an item whose numbers come from TMDB, and they are matched to the same episodes on Simkl even where the two catalogs split or number them differently. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns each episode's TMDB numbers with `extended=full_seasons_tmdb`, ready to be sent back with this flag.
 
-A show can also be named by a TMDB show that holds only part of it, one listed in the show's `ext_ids.tmdb` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) such as a revival TMDB lists on its own. Its season and episode numbers are then read as that TMDB show's, with or without `use_tmdb_seasons`: show `ids.tmdb` `74321` with season 3 episode 18 marks Will & Grace's season 11 episode 18.
+A show can also be named by a TMDB show that holds part of it, one listed in the show's `ext_ids.tmdb` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show). Send that TMDB show's own season and episode numbers with `use_tmdb_seasons: true`: show `ids.tmdb` `74321` with season 3 episode 18 marks Will & Grace's season 11 episode 18.
 
 #### Rewatches
 
@@ -7686,7 +7686,7 @@ Status: **201 Created**.
 
 As on [`POST /sync/history`](/api-reference/simkl/add-to-history), an episode can be named by `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb` instead of its number, and `use_tmdb_seasons: true` reads an item's season and episode numbers as TMDB's.
 
-A show named by a TMDB show in its `ext_ids.tmdb` reads the season and episode numbers as that TMDB show's, as on [`POST /sync/history`](/api-reference/simkl/add-to-history).
+A show can also be named by a TMDB show in its `ext_ids.tmdb`: send that show's own season and episode numbers with `use_tmdb_seasons: true`, as on [`POST /sync/history`](/api-reference/simkl/add-to-history).
 
 # Remove titles from a custom list
 Source: https://api.simkl.org/api-reference/simkl/remove-list-items
@@ -11919,6 +11919,10 @@ Content rating as the rating body issues it — `PG-13`, `R`, `TV-MA`, `TV-14`, 
 
 **TV / anime.** Episode count.
 
+**total_specials** `integer`
+
+**TV / anime.** Number of specials (season `0`), aired or not; `0` when there are none. Not counted in `total_episodes`.
+
 **network** `string`
 
 **TV / anime.** Broadcasting network.
@@ -12498,23 +12502,24 @@ Use the **filter** in the right rail to narrow this changelog by tag.
 
 **2026-12-19**
 
-Parts of a title listed on their own, TMDB numbers on episodes, specials count
+Other TMDB and MAL entries of a title, TMDB numbers on episodes, specials count
 
 New feature
 
-**`ext_ids`: parts of a title listed on their own**
+**`ext_ids`: parts of a title that TMDB or MAL list separately**
 
-[`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime) return `ext_ids` right after `ids`: the other TMDB shows and MyAnimeList entries that each hold part of the title, with the Simkl seasons and episodes each one covers. TMDB lists Will & Grace's revival, seasons 9–11 on Simkl, as show 74321 with seasons 1–3, for example. It is `null` for most titles. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns the same `ext_ids` on each show with `extended=full_seasons_tmdb`. See [`ext_ids`](/conventions/standard-media-objects#ext-ids).
-
-A show can be named by one of those TMDB shows on [`POST /sync/history`](/api-reference/simkl/add-to-history) and [`/sync/history/remove`](/api-reference/simkl/remove-from-history): its season and episode numbers are read as that TMDB show's, with or without `use_tmdb_seasons`. [`/redirect`](/api-reference/simkl/redirect) reads `tmdb`, `season` and `episode` the same way.
+[`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime) return `ext_ids` after `ids`: the other TMDB shows and MyAnimeList entries that hold part of the title, with the Simkl seasons and episodes they cover. For example, TMDB lists Will & Grace seasons 9-11 as show 74321, seasons 1-3. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns it too, with `extended=full_seasons_tmdb`. To write by one of these shows on [`POST /sync/history`](/api-reference/simkl/add-to-history) or [`/sync/history/remove`](/api-reference/simkl/remove-from-history), send its TMDB ID and its own numbers with `use_tmdb_seasons: true`. See [`ext_ids`](/conventions/standard-media-objects#ext-ids).
 
 **TMDB numbers on episode lists**
 
-Every episode in [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) has `tmdb` with its `season` and `episode` on TMDB, or `null` when no TMDB episode is linked.
+Every episode in [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) has `tmdb` with its TMDB `season` and `episode`, or `null`.
+
+**Specials count: `total_specials`**
+
+`total_specials`, the number of specials a TV show or anime has, comes right after `total_episodes` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime), on [`GET /search/id`](/api-reference/simkl/search-by-id) results, on the items of [`GET /lists/{id}`](/api-reference/simkl/get-list), and on the TV and anime entries of the [trending files](/api-reference/trending). Movies don't have it.
 
 **More on title pages**
 
-* [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime) return `total_specials`, the number of specials, after `total_episodes`.
 * Each of a franchise's `top_items` has a `release_date` after `year`.
 
 **2026-12-17**
@@ -15585,9 +15590,11 @@ The table below gives the **response** type for each key.
 >
 > `simkl_id`, `slug`, `imdb`, `tmdb`, `tvdb`, `tvdbslug`, `mdlslug`, `mal`, `anidb`, `anilist`, and `kitsu` are spelled the same in both. If you read from both surfaces, normalize the three keys above before merging — otherwise the same title looks like it has different IDs depending on where you fetched it.
 
-### Parts of a title listed on their own: `ext_ids`
+### `ext_ids`: parts of a title that TMDB or MAL list separately
 
-Another site sometimes splits what Simkl keeps as one title. TMDB lists Will & Grace's 2017 revival as a separate show, while Simkl carries it as seasons 9–11; MyAnimeList gives many anime specials an entry of their own. [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`GET /anime/{id}`](/api-reference/simkl/get-anime) list those parts in `ext_ids`, right after `ids`. It is `null` for most titles, and `ids` always keeps the title's main IDs.
+TMDB and MyAnimeList sometimes list part of a title on its own. TMDB, for example, has Will & Grace's revival (Simkl seasons 9-11) as a separate show, 74321. `ext_ids` lists these entries and the Simkl episodes they cover. It is `null` for most titles, and `ids` always keeps the main IDs.
+
+Returned by [`GET /tv/{id}`](/api-reference/simkl/get-tv-show), [`GET /anime/{id}`](/api-reference/simkl/get-anime), and [`GET /sync/all-items`](/api-reference/simkl/get-all-items) with `extended=full_seasons_tmdb`.
 
 ```json GET /tv/1357 (Will & Grace) theme={"theme":{"light":"github-light","dark":"vesper"}}
 {
@@ -15601,13 +15608,23 @@ Another site sometimes splits what Simkl keeps as one title. TMDB lists Will & G
 }
 ```
 
-* **A key per site.** `tmdb` holds TMDB TV shows, `mal` holds MyAnimeList entries (anime only). A key is there only when it has entries.
-* **Each entry is one part, held under `ext_id`.** `seasons` pairs with `ext_seasons` and `episodes` with `ext_episodes`, item by item. An item is a number or a `[first, last]` range. Above, Simkl seasons 9–11 are seasons 1–3 of TMDB show 74321, and Simkl special 12 is that show's special 1.
-* **`episodes` and `ext_episodes` are `null` when whole seasons map.** Otherwise `seasons` holds the one season the episodes are in. `ext_seasons` is `null` for MyAnimeList, which has no seasons. On anime, season `1` is the regular episodes and `0` the specials.
+* `seasons` and `episodes` are Simkl's numbers. `ext_seasons` and `ext_episodes` are the same episodes on the other site, paired item by item. An item is a number or a `[first, last]` range.
+* `"episodes": null` means whole seasons with the same episode numbers. Above, Simkl seasons 9-11 are TMDB seasons 1-3, and Simkl special 12 is TMDB special 1.
+* `mal` entries (anime only) have `"ext_seasons": null`. On anime, season `1` is the regular episodes and `0` the specials.
 
-**Which TMDB show an episode's numbers are on.** An episode's `tmdb` numbers, on [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and with `extended=full_seasons_tmdb` on [`GET /sync/all-items`](/api-reference/simkl/get-all-items), are on the TMDB show of the `ext_ids.tmdb` entry that lists the episode, else on the show in `ids.tmdb`. Will & Grace's season 9 episode 1 comes back as TMDB season 1 episode 1: an episode of show 74321. An anime movie's `ids.tmdb` is a TMDB movie, so every TMDB show its episodes are on is in `ext_ids.tmdb`.
+**TMDB numbers of each episode.** Every episode in [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`GET /anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) has `"tmdb": { "season": 1, "episode": 1 }`, or `null` when it has no TMDB match. The TMDB show is the one in the `ext_ids.tmdb` entry that covers the episode, otherwise `ids.tmdb`.
 
-**On writes it works the other way round.** Name the show by a TMDB show from its `ext_ids.tmdb` and send that show's own numbers: `"ids": { "tmdb": "74321" }` with season 3 episode 18 marks Will & Grace's season 11 episode 18, with or without `use_tmdb_seasons`. [`/redirect`](/api-reference/simkl/redirect) reads `tmdb`, `season` and `episode` the same way.
+**Writing with TMDB numbers.** In [`POST /sync/history`](/api-reference/simkl/add-to-history) and [`/sync/history/remove`](/api-reference/simkl/remove-from-history), send the TMDB show ID with that show's own numbers and `use_tmdb_seasons: true`. This marks Will & Grace S11E18:
+
+```json POST /sync/history theme={"theme":{"light":"github-light","dark":"vesper"}}
+{
+  "shows": [{
+    "ids": { "tmdb": "74321" },
+    "use_tmdb_seasons": true,
+    "seasons": [{ "number": 3, "episodes": [{ "number": 18 }] }]
+  }]
+}
+```
 
 > [!TIP]
 >
@@ -15769,8 +15786,8 @@ On [`POST /sync/history`](/api-reference/simkl/add-to-history), an item in the t
 > ```
 >
 > They do not echo `tvdb`, `anidb`, `hulu`, or `crunchyroll` back. Always send `season` + `number` (preferred) or `tvdb` / `anidb` when identifying an episode in a request.
->
-> Next to `ids`, each episode has a `tmdb` object with its season and number on TMDB (not a TMDB episode ID), or `null` when no TMDB episode is linked. See [`ext_ids`](#ext-ids) for which TMDB show those numbers are on.
+
+Each episode in [`/tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) also has `tmdb`: its TMDB `season` and `episode`, or `null`. See [`ext_ids`](#ext-ids) for which TMDB show they are on.
 
 ## Tips for sending media objects
 
@@ -16524,7 +16541,7 @@ Omit `sort` to get the order the list owner chose. Add `extended=full` for an `o
 
 **Two numbers place each title.** `position` is its place in *this response*, following whatever `sort` you asked for and continuing across pages. `user_position` is its place in the list's own order, whatever the sort — the number you send back to [move a title](#edit-a-custom-list). On an auto list `user_position` is `null`, because its rules order it.
 
-Item shape varies by media type: series carry `total_episodes`, `network` and `next_episode_date`, TV adds `total_seasons`, movies carry `budget`, `box_office` and `dvd_date`, and anime carries `anime_type` and `mapped_tvdb_seasons`. Since a list holds one media type, branch once on `media_type` rather than per item. The external ratings key follows suit — `mal` on an anime list, `imdb` everywhere else.
+Item shape varies by media type: series carry `total_episodes`, `total_specials`, `network` and `next_episode_date`, TV adds `total_seasons`, movies carry `budget`, `box_office` and `dvd_date`, and anime carries `anime_type` and `mapped_tvdb_seasons`. Since a list holds one media type, branch once on `media_type` rather than per item. The external ratings key follows suit — `mal` on an anime list, `imdb` everywhere else.
 
 **3. Page through, if the list is long**
 
@@ -17345,7 +17362,7 @@ curl -X POST "https://api.simkl.com/sync/history/remove?client_id=$CLIENT_ID&app
 > * **Set status without touching episodes.** Pass `status: "watching"` (or any other status) on the show to move the watchlist bucket without auto-marking episodes.
 > * **Episode-level `ids` override `number`.** When an episode object includes `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb`, those IDs take precedence over the `number` field for matching, and the `number` can be left out — useful for absolute-order anime numbering or specials whose episode numbers don't line up across sources. That said, **prefer `season` + `number` when you have them** — episode IDs can be re-issued when catalogs merge or re-number, while `S1E4` is stable forever (see [Episode IDs](/conventions/standard-media-objects#episode)).
 > * **Numbers from TMDB.** Season and episode numbers are read as Simkl's own. If yours come from TMDB, add `use_tmdb_seasons: true` to the item and they are matched to the same episodes on Simkl, even where the two catalogs number them differently.
-> * **A TMDB show that holds part of a Simkl show.** TMDB sometimes lists part of a show on its own, a revival for example. Name the show by that TMDB show's ID and send its own season and episode numbers; they are read as that show's, with or without `use_tmdb_seasons`. The Simkl show's [`ext_ids.tmdb`](/conventions/standard-media-objects#ext-ids) lists these shows.
+> * **A TMDB show that holds part of a Simkl show.** TMDB sometimes lists part of a show on its own, a revival for example. Name the show by that TMDB show's ID and send its own season and episode numbers with `use_tmdb_seasons: true`. The Simkl show's [`ext_ids.tmdb`](/conventions/standard-media-objects#ext-ids) lists these shows.
 > * **Skip the auto-fill.** Add `?skip_auto_watching=yes` to suppress the auto-mark behavior for shows posted without explicit episodes. Only takes effect when the request also sets an explicit `status` on the show.
 
 
