@@ -214,11 +214,11 @@ Item-level lookups for when you already know which anime you want. Both are Clou
 
 > [card] [Anime details](/api-reference/simkl/get-anime)
 >
-> `GET /anime/{id}` — full record (overview, studios, network, runtime, status, genres, episode count, AniDB-mapped TVDB seasons, related titles, ratings, posters, fanart, trailers, external IDs, alternate titles).
+> `GET /anime/{id}` — full record (overview, studios, network, runtime, status, genres, episode and specials counts, AniDB-mapped TVDB seasons, related titles, ratings, posters, fanart, trailers, external IDs, alternate titles). Sequels, prequels and other connected anime are in `relations`; specials or episodes that MyAnimeList or TMDB list as a separate entry are in `ext_ids`.
 
 > [card] [Episode list](/api-reference/simkl/get-anime-episodes)
 >
-> `GET /anime/episodes/{id}` — every episode with `aired` flags, airdates and each episode's IMDb rating. Specials appear with `type: "special"`.
+> `GET /anime/episodes/{id}` — every episode with `aired` flags, airdates, each episode's IMDb rating and its season and number on TMDB. Specials appear with `type: "special"`.
 
 If you only have an external ID (MAL, AniDB, AniList, Kitsu, etc.), resolve it to a Simkl ID via [`GET /redirect`](/api-reference/redirect) first — header-only, Cloudflare-cached, and the canonical resolver.
 
@@ -1428,7 +1428,7 @@ Three regeneration tiers:
 
 * **Current month + next 3 months ahead** — regenerated **every 6 hours**. Future-month files contain only what's already been scheduled or announced, so item counts taper off the further ahead you go.
 * **Previous 12 months** — regenerated **every 24 hours**.
-* **Older than 12 months** — archived in place. Files remain queryable indefinitely but are no longer regenerated; `Last-Modified` freezes at end-of-month. The earliest v2 month is **July 2024**. Some archived months were generated before `episode.runtime`, `watching` and `completed` existed, and lack those keys.
+* **Older than 12 months** — archived in place. Files remain queryable indefinitely but are no longer regenerated; `Last-Modified` freezes at end-of-month. The earliest v2 month is **July 2024**. Some archived months were generated before `episode.runtime`, `watching`, `completed` and `has_time` existed, and lack those keys. Months before December 2025 never get `has_time`.
 
 URL pattern:
 
@@ -1490,6 +1490,7 @@ Every `simkl_id` in `calendar` is guaranteed to have a matching `metadata` recor
     {
       "simkl_id": 3437,
       "date": "2026-07-20T04:00:00Z",
+      "has_time": true,
       "finale_type": null,
       "episode": {
         "season": 15,
@@ -1502,6 +1503,7 @@ Every `simkl_id` in `calendar` is guaranteed to have a matching `metadata` recor
     {
       "simkl_id": 3437,
       "date": "2026-07-27T04:00:00Z",
+      "has_time": true,
       "finale_type": 2,
       "episode": {
         "season": 15,
@@ -1553,6 +1555,8 @@ Every `simkl_id` in `calendar` is guaranteed to have a matching `metadata` recor
 }
 ```
 
+King of the Hill really airs at 12:00 AM Eastern. So its `date` is midnight and `has_time` is `true`. A midnight `date` alone doesn't mean the time is unknown: check `has_time`.
+
 ## `calendar[]` — the schedule
 
 **simkl_id** `integer` *required*
@@ -1561,7 +1565,21 @@ Simkl ID of the show or movie. **Join key into `metadata`** (as a string).
 
 **date** `string (ISO 8601, UTC)` *required*
 
-Air / release timestamp, **always UTC with a trailing `Z`** — e.g. `2026-07-20T04:00:00Z`. Convert to the user's local timezone for display. Entries are ordered chronologically.
+Air or release time, **always UTC with a trailing `Z`**, e.g. `2026-07-20T04:00:00Z`. Entries are ordered chronologically.
+
+It's the real time only when `has_time` isn't `false`. Then convert it to the user's timezone for display. When `has_time` is `false`, it's just midnight of the day: see [When only the day is known](#when-only-the-day-is-known).
+
+**has_time** `boolean`
+
+Tells you whether `date` has a real time. Check it before you show a time.
+
+| Value | Meaning | Show |
+| - | - | - |
+| `true` | `date` is the real air time. | The date and the time |
+| `false` | Only the day is known. `date` is midnight of that day in the title's home timezone. | The day only |
+| missing | The file was built before this field existed. | The date and the time, as before |
+
+Midnight can be a real time too, so don't guess from the clock. Movie entries are `false`: a movie has a release day, not a time. Only the v2 files have this field.
 
 **finale_type** `integer | null` *required*
 
@@ -1599,6 +1617,59 @@ Episode runtime in whole minutes. Type 4 null when no runtime is on file for tha
 **url** `string` *required*
 
 Absolute `simkl.com` URL for the episode.
+
+## When only the day is known
+
+When `has_time` is `false`, show the day only. Simkl knows the day but not the time, so `date` is just midnight of that day in the title's home timezone: `America/New_York` for TV and movies, `Asia/Tokyo` for everything in the anime file, anime movies included.
+
+**Example.** A TV episode with `"date": "2026-12-22T05:00:00Z"` and `"has_time": false`:
+
+* **Wrong:** a user in Los Angeles sees "Dec 21, 9:00 PM". Both the day and the time are wrong.
+* **Right:** everyone sees "Dec 22", without a time.
+
+When `has_time` is `false`:
+
+1. **Show the day only.** No clock time, no "airs in 3 hours", no "airing now".
+2. **Read the day in the home timezone,** not in the user's. Otherwise users elsewhere can see the wrong day.
+3. **Keep the entry for its whole day** when you filter for upcoming episodes. A plain `date >= now` check drops it just after midnight, before the user has seen it.
+4. **Don't use `date` as the reminder time.** Pick an hour late that day, for example 9 PM in the home timezone, and say "is out", not "airs now".
+
+```js JavaScript theme={"theme":{"light":"github-light","dark":"vesper"}}
+const HOME_ZONE = { tv: 'America/New_York', movie_release: 'America/New_York', anime: 'Asia/Tokyo' };
+
+// type is the file: 'tv', 'anime' or 'movie_release'. userZone is an IANA name, e.g. 'America/Los_Angeles'.
+function whenLabel(entry, type, userZone) {
+  const date = new Date(entry.date);
+  if (entry.has_time === false) {
+    // Only the day is known: read it in the title's home timezone
+    return date.toLocaleDateString('en-US', { timeZone: HOME_ZONE[type], month: 'short', day: 'numeric' });
+  }
+  return date.toLocaleString('en-US', { timeZone: userZone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+whenLabel({ date: '2026-12-22T05:00:00Z', has_time: false }, 'tv', 'America/Los_Angeles');   // 'Dec 22'
+```
+
+```python Python theme={"theme":{"light":"github-light","dark":"vesper"}}
+from datetime import datetime
+from zoneinfo import ZoneInfo   # on Windows, also: pip install tzdata
+
+HOME_ZONE = {'tv': 'America/New_York', 'movie_release': 'America/New_York', 'anime': 'Asia/Tokyo'}
+
+def when_label(entry, file_type, user_zone):
+    """file_type is the file: 'tv', 'anime' or 'movie_release'. user_zone is an IANA name."""
+    date = datetime.fromisoformat(entry['date'].replace('Z', '+00:00'))
+    if entry.get('has_time') is False:
+        # Only the day is known: read it in the title's home timezone
+        day = date.astimezone(ZoneInfo(HOME_ZONE[file_type]))
+        return f"{day:%b} {day.day}"
+    local = date.astimezone(ZoneInfo(user_zone))
+    return f"{local:%b} {local.day}, {local.strftime('%I:%M %p').lstrip('0')}"
+
+when_label({'date': '2026-12-22T05:00:00Z', 'has_time': False}, 'tv', 'America/Los_Angeles')   # 'Dec 22'
+```
+
+**Test for `false` exactly.** Use `entry.has_time === false` (Python: `is False`), never `!entry.has_time`. Entries in older files have no `has_time`, and they must keep showing their time.
 
 ## `metadata{}` — the show library
 
@@ -1738,18 +1809,30 @@ const res = await fetch(`https://data.simkl.in/calendar/v2/tv.json?${PARAMS}`, {
 });
 const { calendar, metadata } = await res.json();
 
+const HOME_ZONE = 'America/New_York';            // tv.json; 'Asia/Tokyo' for anime.json
+const USER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const dayIn = (ms, zone) => new Date(ms).toLocaleDateString('en-CA', { timeZone: zone });   // 'YYYY-MM-DD'
+
 const now = Date.now();
+const today = dayIn(now, HOME_ZONE);
 const weekOut = now + 7 * 24 * 60 * 60 * 1000;
 
 const upcoming = calendar
   .filter(e => {
     const t = Date.parse(e.date);          // date is always UTC 'Z'
-    return t >= now && t <= weekOut;
+    if (t > weekOut) return false;
+    // has_time false: only the day is known, so keep the entry for its whole day
+    return e.has_time === false ? dayIn(t, HOME_ZONE) >= today : t >= now;
   })
   .map(e => {
     const show = metadata[e.simkl_id];     // join on simkl_id
+    const date = new Date(e.date);
     return {
-      airsAt:  new Date(e.date),
+      airsAt:  date,                       // for sorting only: with has_time false it's just the day's midnight
+      // has_time false: the day only, read in the home timezone. Otherwise day and time for the user.
+      when:    e.has_time === false
+        ? date.toLocaleDateString('en-US', { timeZone: HOME_ZONE, month: 'short', day: 'numeric' })
+        : date.toLocaleString('en-US', { timeZone: USER_ZONE, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
       title:   show.title,
       poster:  show.poster
         ? `https://wsrv.nl/?url=https://simkl.in/posters/${show.poster}_m.webp&q=90`
@@ -1765,7 +1848,10 @@ const upcoming = calendar
 ```python Python theme={"theme":{"light":"github-light","dark":"vesper"}}
 import requests
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo   # on Windows, also: pip install tzdata
 
+HOME = ZoneInfo('America/New_York')        # tv.json; ZoneInfo('Asia/Tokyo') for anime.json
+USER = ZoneInfo('America/Los_Angeles')     # the user's timezone
 PARAMS = {
     'client_id': 'YOUR_CLIENT_ID',
     'app-name': 'my-app-name',
@@ -1783,18 +1869,28 @@ data = r.json()
 calendar, metadata = data['calendar'], data['metadata']
 
 now = datetime.now(timezone.utc)
+today = now.astimezone(HOME).date()
 week_out = now + timedelta(days=7)
 
 upcoming = []
 for e in calendar:
     airs = datetime.fromisoformat(e['date'].replace('Z', '+00:00'))
-    if not (now <= airs <= week_out):
+    day_only = e.get('has_time') is False        # only the day is known
+    if airs > week_out:
+        continue
+    if day_only and airs.astimezone(HOME).date() < today:    # keep it for its whole day
+        continue
+    if not day_only and airs < now:
         continue
     show = metadata[str(e['simkl_id'])]          # keys are strings
     poster = show.get('poster')
     url = show['url']
+    day = airs.astimezone(HOME if day_only else USER)
     upcoming.append({
-        'airs_at': airs,
+        'airs_at': airs,                         # for sorting only: with has_time false it's just the day's midnight
+        # the day only, read in the home timezone; otherwise day and time for the user
+        'when':    f"{day:%b} {day.day}" if day_only
+                   else f"{day:%b} {day.day}, {day.strftime('%I:%M %p').lstrip('0')}",
         'title':   show['title'],
         'poster':  f"https://wsrv.nl/?url=https://simkl.in/posters/{poster}_m.webp&q=90"
                    if poster else 'https://simkl.in/poster_no_pic.png',
@@ -1807,7 +1903,7 @@ for e in calendar:
 
 > [!TIP]
 >
-> **Anime differs in two places.** `calendar[].episode` has no `season` key except on specials (`season: 0`), so use `episode.episode` alone, and `metadata` adds `title_romaji` and `anime_type`. Movie files, and anime movies, have no `episode` object at all — the `calendar` entry is just `simkl_id`, `date`, and `finale_type`.
+> **Anime differs in two places.** `calendar[].episode` has no `season` key except on specials (`season: 0`), so use `episode.episode` alone, and `metadata` adds `title_romaji` and `anime_type`. Movie files, and anime movies, have no `episode` object at all: a movie entry has just `simkl_id`, `date`, `has_time` and `finale_type`.
 
 
 # Introduction
@@ -2088,7 +2184,7 @@ The Movies API returns metadata about theatrical movies in Simkl's catalog. None
 
 > [card] [Movie details](/api-reference/simkl/get-movie)
 >
-> `GET /movies/{id}` — full record (overview, director, runtime, country, certification, genres, ratings, similar-movie recommendations, posters, fanart, trailers, external IDs, alternate titles, per-region release dates, budget, revenue). Cloudflare-cached by Simkl ID — see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed).
+> `GET /movies/{id}` — full record (overview, director, runtime, country, certification, genres, ratings, similar-movie recommendations, posters, fanart, trailers, external IDs, alternate titles, per-region release dates, budget, revenue, and the franchise lists the movie belongs to). Cloudflare-cached by Simkl ID — see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed).
 
 If you only have an external ID (IMDb, TMDB), resolve it to a Simkl ID via [`GET /redirect`](/api-reference/redirect) first — header-only, Cloudflare-cached, and the canonical resolver.
 
@@ -5541,6 +5637,8 @@ An episode can be named by its own ID instead of its number: `ids.tmdb` (the TMD
 
 Season and episode numbers are read as Simkl's own. Add `use_tmdb_seasons: true` to an item whose numbers come from TMDB, and they are matched to the same episodes on Simkl even where the two catalogs split or number them differently. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns each episode's TMDB numbers with `extended=full_seasons_tmdb`, ready to be sent back with this flag.
 
+A show can also be named by a TMDB show that holds part of it, one listed in the show's `ext_ids.tmdb` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show). Send that TMDB show's own season and episode numbers with `use_tmdb_seasons: true`: show `ids.tmdb` `74321` with season 3 episode 18 marks Will & Grace's season 11 episode 18.
+
 #### Rewatches
 
 Logging a rewatch needs `?allow_rewatch=yes` on the URL **and** a Simkl PRO or VIP account. Without either, re-posting something already watched changes nothing. With both, an item lands in a rewatch session when:
@@ -5811,7 +5909,7 @@ Source: https://api.simkl.org/api-reference/simkl/create-list
 /openapi.json post /lists
 **Beta, PRO and VIP.** Needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), belonging to a Simkl **PRO or VIP** account. A free account gets `403 premium_only` here — a real error, unlike the `200` upgrade card that `GET /lists/{id}` returns. Full walkthrough: [Edit a custom list](/guides/custom-lists#edit-a-custom-list).
 
-Creates a list owned by the caller. `name` and `media_type` are required; `media_type` cannot change later.
+Creates a list owned by the caller. `name` and `media_type` are required; `media_type` cannot change later. Send `"pinned": true` to create it already pinned for you — see [Pin a list](/guides/custom-lists#pin-a-list).
 
 Returns `201` with the new list: the same fields as `GET /lists/{id}` (without `items`), plus `tags`, `private_tags`, `note` and `collaborators`. Add titles with [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items).
 
@@ -6212,6 +6310,10 @@ Returns the full episode list for a Simkl anime ID, including specials. For anim
   "ids": {
     "simkl_id": 1010234
   },
+  "tmdb": {
+    "season": 1,
+    "episode": 1
+  },
   "tvdb": {
     "season": 1,
     "episode": 1
@@ -6220,6 +6322,10 @@ Returns the full episode list for a Simkl anime ID, including specials. For anim
 ```
 
 `tvdb.season` / `tvdb.episode` reflect the original TVDB numbering when AniDB mapping diverges. `ratings.imdb` is the episode's IMDb rating and vote count, `null` when IMDb has none (common for specials).
+
+#### TMDB numbers
+
+`tmdb` is the episode's season and number on TMDB, `null` when no TMDB episode is linked. The numbers are on the TMDB show in the anime's `ids.tmdb` from [`GET /anime/{id}`](/api-reference/simkl/get-anime), unless that response's `ext_ids.tmdb` lists the episode: then they are on that entry's TMDB show.
 
 Responses are **Cloudflare-cached by Simkl ID**, so repeat lookups of popular anime are near-free. Parallel requests against this endpoint are explicitly allowed (see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed)).
 
@@ -6569,7 +6675,7 @@ Note the block is nested one level deeper than the others on that endpoint:
 read `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is
 `favorites` (plural) while a list's own `type` is `favorite` (singular).
 
-**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
+**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. The one exception is the user's own pin: pinning or unpinning a list moves the user's timestamps, whoever owns the list. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
 
 
 # Movie details
@@ -6892,7 +6998,11 @@ No `400` — invalid `date`/`sort` values silently fall back to defaults. No `40
 Source: https://api.simkl.org/api-reference/simkl/get-tv-episodes
 
 /openapi.json get /tv/episodes/{id}
-Returns the full episode list for a Simkl TV show ID. Items include `season`, `episode`, `title`, `description`, `aired` (boolean), `img`, `date` (timezone-shifted), `ratings.imdb` (the episode's IMDb rating and vote count, `null` when IMDb has none) and `ids.simkl_id`. Specials appear with `type: "special"` after the regular episodes, numbered in season `0`.
+Returns the full episode list for a Simkl TV show ID. Items include `season`, `episode`, `title`, `description`, `aired` (boolean), `img`, `date` (timezone-shifted), `ratings.imdb` (the episode's IMDb rating and vote count, `null` when IMDb has none), `ids.simkl_id` and `tmdb` (the episode's season and number on TMDB). Specials appear with `type: "special"` after the regular episodes, numbered in season `0`.
+
+#### TMDB numbers
+
+`tmdb` is the episode's season and number on TMDB, `null` when no TMDB episode is linked. The numbers are on the TMDB show in the show's `ids.tmdb` from [`GET /tv/{id}`](/api-reference/simkl/get-tv-show). Where TMDB lists part of the show on its own, a revival for example, that response's `ext_ids.tmdb` says which seasons the other TMDB show holds, and those episodes' numbers are on it: Will & Grace's season 9 episode 1 has `tmdb` season 1 episode 1, on TMDB show 74321.
 
 Responses are **Cloudflare-cached by Simkl ID**, so repeat lookups of popular shows are near-free. Parallel requests against this endpoint are explicitly allowed (see [Rate limits → Parallel requests](/resources/rate-limits#parallel-requests-when-allowed)).
 
@@ -7065,7 +7175,7 @@ Note the block is nested one level deeper than the others on that endpoint:
 read `custom_lists.lists.all`, not `custom_lists.all`. And the bucket is
 `favorites` (plural) while a list's own `type` is `favorite` (singular).
 
-**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
+**Every request spends the user's daily allowance**, shared with every app they have connected. A background service should check `/sync/activities` when the user is active (at most once a day when nobody visits), refetch only the lists whose `updated_at` moved, and never re-read lists on a schedule. The timestamps belong to the list's **owner**, so changes to lists the user only follows or collaborates on do not move them. The one exception is the user's own pin: pinning or unpinning a list moves the user's timestamps, whoever owns the list. See [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
 
 
 # Get the user's rated items, filtered by type and rating
@@ -7158,6 +7268,7 @@ Returns the signed-in user's profile (name, avatar, bio, location, age), account
   },
   "preferences": {
     "hide_anime": false,
+    "nav_order": 0,
     "spoilers": {
       "hide_episode_images": false,
       "hide_episode_titles": false,
@@ -7189,16 +7300,30 @@ Returns the signed-in user's profile (name, avatar, bio, location, age), account
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `hide_anime` | `false` | `true` when the user doesn't watch anime and has hidden it across simkl.com. Hide anime sections, lists and suggestions. |
+| `nav_order` | `0` | The order the user picked for TV, anime and movies in the simkl.com navigation. See the table below. |
 | `spoilers.hide_episode_images` | `false` | `true`: blur the images of episodes the user hasn't watched yet. |
 | `spoilers.hide_episode_titles` | `false` | `true`: hide the titles of episodes the user hasn't watched yet. |
 | `spoilers.hide_episode_descriptions` | `false` | `true`: hide the descriptions of episodes the user hasn't watched yet. |
 | `spoilers.hide_ratings` | `false` | `true`: hide the Simkl and IMDb ratings on a show or movie page until the user has started watching it. |
-| `default_watched_date.tv`, `.anime`, `.movies` | `ask` | Which date to save when the user marks a show, anime or movie as watched. See the next table. |
+| `default_watched_date.tv`, `.anime`, `.movies` | `ask` | Which date to save when the user marks a show, anime or movie as watched. See the last table. |
 | `dashboard.my_list.premieres_days` | `14` | How many days new premieres (S01E01) and movie releases from Plan to Watch stay in My List after they come out. `0` leaves them out; `-1` keeps them with no time limit. |
 | `dashboard.my_list.sort` | `last_aired` | Order of My List. `last_aired`: by when each show's latest episode aired. `last_watched`: by when the user last watched an episode. |
 | `dashboard.my_list.up_next_when_empty` | `true` | `true`: once everything in My List is watched, show Up Next instead, the already-released titles from Plan to Watch, by release date. `false` leaves the row empty. |
 
 **My List** is the "what to watch next" row on the simkl.com dashboard: missed episodes from Watching, plus new premieres and movie releases from Plan to Watch. Use the `dashboard.my_list` keys if your app has a row like it.
+
+The `nav_order` values:
+
+| Value | Order |
+| --- | --- |
+| `0` | TV, Anime, Movies |
+| `1` | TV, Movies, Anime |
+| `2` | Anime, TV, Movies |
+| `3` | Anime, Movies, TV |
+| `4` | Movies, TV, Anime |
+| `5` | Movies, Anime, TV |
+
+Hiding anime doesn't change `nav_order`. When `hide_anime` is `true`, leave anime out and keep the order of the other two. Anime goes back to its place when the user shows it again.
 
 The `default_watched_date` values, and the `watched_at` that matches each one on [`POST /sync/history`](/api-reference/simkl/add-to-history):
 
@@ -7671,6 +7796,8 @@ Status: **201 Created**.
 #### Episodes by their own ID, and TMDB numbering
 
 As on [`POST /sync/history`](/api-reference/simkl/add-to-history), an episode can be named by `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb` instead of its number, and `use_tmdb_seasons: true` reads an item's season and episode numbers as TMDB's.
+
+A show can also be named by a TMDB show in its `ext_ids.tmdb`: send that show's own season and episode numbers with `use_tmdb_seasons: true`, as on [`POST /sync/history`](/api-reference/simkl/add-to-history).
 
 # Remove titles from a custom list
 Source: https://api.simkl.org/api-reference/simkl/remove-list-items
@@ -8267,9 +8394,11 @@ Changes a list's details. **Send only what changes** — keys you leave out are 
 **`tags`, `private_tags` and `collaborators` replace the whole set.** Sending `"tags": ["new"]` leaves only `new`. To add one, read the current set from [`GET /lists/{id}`](/api-reference/simkl/get-list) and send it back with the addition.
 </Note>
 
-**Who may edit.** The owner, or a collaborator with the permission for each key sent: `name` needs `title`, `privacy` → `privacy`, `description` → `description`, `note` → `edit_private_notes`, `display_number` → `list_type` or `add`, `sort` → `default_sort`, `tags` → `public_tags`, `private_tags` → `private_tags`, `collaborators` → `full`. A missing permission is `403 no_access` naming the key.
+**Who may edit.** The owner, or a collaborator with the permission for each key sent: `name` needs `title`, `privacy` → `privacy`, `description` → `description`, `note` → `edit_private_notes`, `display_number` → `list_type` or `add`, `sort` → `default_sort`, `tags` → `public_tags`, `private_tags` → `private_tags`, `collaborators` → `full`. `pinned` needs no permission: anyone who can read the list may pin it. A missing permission is `403 no_access` naming the key.
 
-**List types.** A recommendation list keeps its name and takes no collaborators; a favorite list takes no collaborators; an auto list keeps its own sort. Each is `400 list_error`. **Treat recommendation lists as read-only:** Simkl builds and refreshes them, so don't offer rename, edit or delete on them — see [Which lists to offer](/api-reference/simkl/get-list#which-lists-to-offer).
+**List types.** A recommendation list keeps its name and takes no collaborators; a favorite list takes no collaborators; an auto list keeps its own sort. Each is `400 list_error`. **Treat recommendation lists as read-only:** Simkl builds and refreshes them, so don't offer rename, edit or delete on them (pinning them is fine) — see [Which lists to offer](/api-reference/simkl/get-list#which-lists-to-offer).
+
+**Pinning.** `"pinned": true` pins the list for you, and `false` unpins it. The pin is yours alone: nobody else sees it, and the owner isn't affected. You can pin any list you can read, of any type. It sets a value, it doesn't toggle, so sending the same value again is a `200` that changes nothing. If the body also has a key you may not change, the whole request is refused and the pin isn't saved. The answer doesn't include `pinned`: read it from [`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for your own account, where pinned lists come first, newest pin first. A pin doesn't change the list's `updated_at`. It moves `custom_lists` in `/sync/activities` for you, in the bucket of the list's type, even on someone else's list. See [Pin a list](/guides/custom-lists#pin-a-list).
 
 **Activity.** Any change moves `custom_lists` in [`/sync/activities`](/api-reference/simkl/get-activities); an edit that changes nothing does not. Save the new timestamps after writing, so your next check does not refetch the list you just changed — see [Syncing lists from a background service](/guides/custom-lists#syncing-lists-from-a-service).
 
@@ -11903,6 +12032,10 @@ Content rating as the rating body issues it — `PG-13`, `R`, `TV-MA`, `TV-14`, 
 
 **TV / anime.** Episode count.
 
+**total_specials** `integer`
+
+**TV / anime.** Number of specials (season `0`), aired or not; `0` when there are none. Not counted in `total_episodes`.
+
 **network** `string`
 
 **TV / anime.** Broadcasting network.
@@ -12030,11 +12163,11 @@ Item-level lookups for when you already know which show you want. Both are Cloud
 
 > [card] [Show details](/api-reference/simkl/get-tv-show)
 >
-> `GET /tv/{id}` — full record (overview, network, runtime, country, certification, genres, status, first/last-aired dates, total episodes, airs schedule, ratings, posters, fanart, trailers, external IDs, user recommendations).
+> `GET /tv/{id}` — full record (overview, network, runtime, country, certification, genres, status, first/last-aired dates, total episodes and specials, airs schedule, ratings, posters, fanart, trailers, external IDs, user recommendations, and the franchise lists the show belongs to). Seasons that TMDB lists as a separate show are in `ext_ids`.
 
 > [card] [Episode list](/api-reference/simkl/get-tv-episodes)
 >
-> `GET /tv/episodes/{id}` — every season + episode for a show, with `aired` flags, airdates and each episode's IMDb rating.
+> `GET /tv/episodes/{id}` — every season + episode for a show, with `aired` flags, airdates, each episode's IMDb rating and its season and number on TMDB.
 
 If you only have an external ID (IMDb, TMDB, TVDB), resolve it to a Simkl ID via [`GET /redirect`](/api-reference/redirect) first — header-only, Cloudflare-cached, and the canonical resolver.
 
@@ -12082,7 +12215,7 @@ Public user data is available via `GET` methods without an OAuth or PIN token �
 | - | - |
 | `GET /users/recently-watched-background/{user_id}` | Returns the user's most-recently-watched show or movie with its title, large poster, and large fanart. Useful for wallpaper apps or "now watching" widgets. |
 | `GET /users/{user_id}/stats` | Returns aggregate watch statistics for the user. |
-| `GET /users/settings` | Returns the authenticated user's profile, account settings and the preferences they chose on simkl.com (spoiler hiding, hiding anime, default watched date, My List). |
+| `GET /users/settings` | Returns the authenticated user's profile, account settings and the preferences they chose on simkl.com (spoiler hiding, hiding anime, navigation order, default watched date, My List). |
 
 > [!NOTE]
 >
@@ -12479,6 +12612,48 @@ What's new across the Simkl API and these docs.
 For broader Simkl product news — apps, features, releases — follow [**@Simkl**](https://twitter.com/Simkl) on X.
 
 Use the **filter** in the right rail to narrow this changelog by tag.
+
+**2026-12-21**
+
+has_time in the v2 calendar files
+
+New feature
+
+**`has_time` in the v2 calendar files**
+
+Every `calendar[]` entry in the [v2 calendar files](/api-reference/calendar) has `has_time`, right after `date`. When it's `false`, only the day is known: show the day without a time, so users in other timezones don't see a wrong day or a made-up time. Nothing else changed, so existing apps keep working. See [When only the day is known](/api-reference/calendar#when-only-the-day-is-known).
+
+**2026-12-19**
+
+Other TMDB and MAL entries of a title, TMDB numbers on episodes, specials count
+
+New feature
+
+**`ext_ids`: parts of a title that TMDB or MAL list separately**
+
+[`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime) return `ext_ids` after `ids`: the other TMDB shows and MyAnimeList entries that hold part of the title, with the Simkl seasons and episodes they cover. For example, TMDB lists Will & Grace seasons 9-11 as show 74321, seasons 1-3. [`GET /sync/all-items`](/api-reference/simkl/get-all-items) returns it too, with `extended=full_seasons_tmdb`. To write by one of these shows on [`POST /sync/history`](/api-reference/simkl/add-to-history) or [`/sync/history/remove`](/api-reference/simkl/remove-from-history), send its TMDB ID and its own numbers with `use_tmdb_seasons: true`. See [`ext_ids`](/conventions/standard-media-objects#ext-ids).
+
+**TMDB numbers on episode lists**
+
+Every episode in [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) has `tmdb` with its TMDB `season` and `episode`, or `null`.
+
+**Specials count: `total_specials`**
+
+`total_specials`, the number of specials a TV show or anime has, comes right after `total_episodes` on [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime), on [`GET /search/id`](/api-reference/simkl/search-by-id) results, on the items of [`GET /lists/{id}`](/api-reference/simkl/get-list), and on the TV and anime entries of the [trending files](/api-reference/trending). Movies don't have it.
+
+**More on title pages**
+
+* Each of a franchise's `top_items` has a `release_date` after `year`.
+
+**2026-12-17**
+
+Franchises on title pages
+
+New feature
+
+**Franchise lists on movies and shows**
+
+[`GET /movies/{id}`](/api-reference/simkl/get-movie), [`/tv/{id}`](/api-reference/simkl/get-tv-show) and [`/anime/{id}`](/api-reference/simkl/get-anime) return `franchises`: Simkl's official franchise lists that include the title. Each has the list's `id`, `name`, `slug`, a short `description`, `counts`, up to five `top_items` for a preview strip, and its dates. Open the whole franchise with [`GET /lists/{id}`](/api-reference/simkl/get-list). The array is empty when the title is in no franchise; anime rarely have one, and their connected titles are in `relations`.
 
 **2026-12-15**
 
@@ -13297,6 +13472,7 @@ Plus the `1970-01-01T00:00:01Z` placeholder for *"watched, date unknown"* — se
 | [`GET /calendar/{type}.json`](/api-reference/calendar) *(CDN)* | `[*].date` | `ISO_WITH_OFFSET` | Episode-level air time. |
 | [`GET /calendar/{type}.json`](/api-reference/calendar) *(CDN)* | `[*].release_date` | `DATE_ONLY` | Catalog release date alongside the air-time entry. |
 | [`GET /calendar/{year}/{month}/{type}.json`](/api-reference/calendar) *(CDN)* | same as rolling calendar | mixed | Same shape, different month window. |
+| [`GET /calendar/v2/{type}.json`](/api-reference/calendar), [`GET /calendar/v2/{year}/{month}/{type}.json`](/api-reference/calendar) *(CDN)* | `calendar[*].date` | `ISO_UTC_Z` | A real time only when `has_time` isn't `false`. With `false`, only the day is known: see [When only the day is known](/api-reference/calendar#when-only-the-day-is-known). |
 | Every catalog endpoint | `year` | `YEAR_ONLY` (integer) | Release year as an int — convenient for filtering. |
 
 > [!NOTE]
@@ -14000,7 +14176,7 @@ This is the only endpoint where `extended` takes one of several distinct mode va
 | `extended=ids_only` | **Reduces** to the full `ids` block (Simkl + every external catalog ID) without other metadata. |
 | `extended=full` | **Enhances** the default with genres, ratings, full metadata, and a `seasons[].episodes[]` block for items in `watching` / `plantowatch` / `hold` statuses. Episode entries contain `number` only — per-episode `watched_at` requires the separate `episode_watched_at=yes` parameter. |
 | `extended=full_anime_seasons` | Same as `extended=full`, plus anime entries gain a show-level `mapped_tvdb_seasons: [n, …]` array (each Simkl/AniDB season's matching TVDB season number) and a per-episode `tvdb: { season, episode }` block. Not applied to anime movies. |
-| `extended=full_seasons_tmdb` | Same as `extended=full`, plus a per-episode `tmdb: { season, episode }` block with the episode's numbers on TMDB, on TV shows and anime. A TV episode with no TMDB numbers has no `tmdb` block; an anime episode with none gets `tvdb` instead. Combine values with commas, e.g. `full_anime_seasons,full_seasons_tmdb` for both blocks. |
+| `extended=full_seasons_tmdb` | Same as `extended=full`, plus a per-episode `tmdb: { season, episode }` block with the episode's numbers on TMDB, on TV shows and anime. A TV episode with no TMDB numbers has no `tmdb` block; an anime episode with none gets `tvdb` instead. Each show block also carries [`ext_ids`](/conventions/standard-media-objects#ext-ids), which says which TMDB show the numbers are on where TMDB lists part of a title on its own. Combine values with commas, e.g. `full_anime_seasons,full_seasons_tmdb` for both blocks. |
 
 ### Related modifiers
 
@@ -15032,6 +15208,8 @@ for m in r.json()['movies']:
 | [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) | `description` | Episode synopsis unknown |
 | [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) | `img` | Episode still not on file |
 | [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes), [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) | `ratings.imdb.rating`, `ratings.imdb.votes` | IMDb has no rating for the episode (common for specials and unaired episodes) |
+| [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes), [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) | `tmdb` | No TMDB episode is linked to the episode (common for specials) |
+| [`GET /tv/{id}`](/api-reference/simkl/get-tv-show), [`/anime/{id}`](/api-reference/simkl/get-anime) | `ext_ids` | No part of the title is listed on its own on another site: most titles. See [`ext_ids`](/conventions/standard-media-objects#ext-ids) |
 | [`GET /movies/{id}`](/api-reference/simkl/get-movie) | `ratings.imdb`, etc. | No external rating known |
 | [`GET /anime/{id}`](/api-reference/simkl/get-anime) | `en_title` | Localized English title not on file (e.g. Death Note returns `null`) |
 | [`GET /tv/{id}`](/api-reference/simkl/get-tv-show), [`/anime/{id}`](/api-reference/simkl/get-anime) | `network` | Mirrored from the upstream TVDB record. `null` when TVDB has no network on file (mostly recent anime). |
@@ -15214,9 +15392,9 @@ endpoint so a single parsing path can handle them all.
 | `GET /users/{user_id}/stats` | unknown `user_id` | **200** | `object{...}` w/ zero stats | Returns a zero-counts record, NOT 404. (Cross-account access intentional.) |
 | `GET /users/recently-watched-background/{user_id}` | numeric unknown user | **200** | `null` | **Top-level null** for a numeric-but-unknown id. |
 | `GET /users/recently-watched-background/{user_id}` | non-numeric user_id | 404 | `{error: "user_id_failed", code: 404}` | JSON error envelope. |
-| `GET /redirect` | no id at all | **301** | empty body, `Location: //simkl.com` | **301 redirect** — body is empty; answer is in the header. Don't `r.json()`. |
-| `GET /redirect` | unknown external id | **301** | empty body, `Location: //simkl.com` | Same — fallback to simkl.com root. |
-| `GET /redirect` | valid id | **301** | empty body, `Location: //simkl.com/<type>/<id>/<slug>` | Always 301 — never returns JSON. |
+| `GET /redirect` | no id at all | **301** | empty body, `Location: https://simkl.com` | **301 redirect** — body is empty; answer is in the header. Don't `r.json()`. |
+| `GET /redirect` | unknown external id | **301** | empty body, `Location: https://simkl.com` | Same — fallback to simkl.com root. |
+| `GET /redirect` | valid id | **301** | empty body, `Location: https://simkl.com/<type>/<id>/<slug>` | Always 301 — never returns JSON. |
 | `GET /oauth/pin/{user_code}` | unknown `user_code` | 200 | `object{...}` (pending status) | Returns the pending-PIN shape, NOT 404. |
 | `GET /calendar/{type}.json` *(CDN)* | normal | 200 | `array[...]` | — |
 | `GET /calendar/{year}/{month}/{type}.json` *(CDN)* | far-future month | **404** | **plain string body** | **`r.json()` will raise.** Wrap the parse. |
@@ -15536,6 +15714,42 @@ The table below gives the **response** type for each key.
 >
 > `simkl_id`, `slug`, `imdb`, `tmdb`, `tvdb`, `tvdbslug`, `mdlslug`, `mal`, `anidb`, `anilist`, and `kitsu` are spelled the same in both. If you read from both surfaces, normalize the three keys above before merging — otherwise the same title looks like it has different IDs depending on where you fetched it.
 
+### `ext_ids`: parts of a title that TMDB or MAL list separately
+
+TMDB and MyAnimeList sometimes list part of a title on its own. TMDB, for example, has Will & Grace's revival (Simkl seasons 9-11) as a separate show, 74321. `ext_ids` lists these entries and the Simkl episodes they cover. It is `null` for most titles, and `ids` always keeps the main IDs.
+
+Returned by [`GET /tv/{id}`](/api-reference/simkl/get-tv-show), [`GET /anime/{id}`](/api-reference/simkl/get-anime), and [`GET /sync/all-items`](/api-reference/simkl/get-all-items) with `extended=full_seasons_tmdb`.
+
+```json GET /tv/1357 (Will & Grace) theme={"theme":{"light":"github-light","dark":"vesper"}}
+{
+  "ids": { "simkl": 1357, "slug": "will-and-grace", "tmdb": "4454", "tvdb": "71814" },
+  "ext_ids": {
+    "tmdb": [
+      { "ext_id": "74321", "seasons": [[9, 11]], "episodes": null, "ext_seasons": [[1, 3]], "ext_episodes": null },
+      { "ext_id": "74321", "seasons": [0], "episodes": [12], "ext_seasons": [0], "ext_episodes": [1] }
+    ]
+  }
+}
+```
+
+* `seasons` and `episodes` are Simkl's numbers. `ext_seasons` and `ext_episodes` are the same episodes on the other site, paired item by item. An item is a number or a `[first, last]` range.
+* `"episodes": null` means whole seasons with the same episode numbers. Above, Simkl seasons 9-11 are TMDB seasons 1-3, and Simkl special 12 is TMDB special 1.
+* `mal` entries (anime only) have `"ext_seasons": null`. On anime, season `1` is the regular episodes and `0` the specials.
+
+**TMDB numbers of each episode.** Every episode in [`GET /tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`GET /anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) has `"tmdb": { "season": 1, "episode": 1 }`, or `null` when it has no TMDB match. The TMDB show is the one in the `ext_ids.tmdb` entry that covers the episode, otherwise `ids.tmdb`.
+
+**Writing with TMDB numbers.** In [`POST /sync/history`](/api-reference/simkl/add-to-history) and [`/sync/history/remove`](/api-reference/simkl/remove-from-history), send the TMDB show ID with that show's own numbers and `use_tmdb_seasons: true`. This marks Will & Grace S11E18:
+
+```json POST /sync/history theme={"theme":{"light":"github-light","dark":"vesper"}}
+{
+  "shows": [{
+    "ids": { "tmdb": "74321" },
+    "use_tmdb_seasons": true,
+    "seasons": [{ "number": 3, "episodes": [{ "number": 18 }] }]
+  }]
+}
+```
+
 > [!TIP]
 >
 > **Send every identifier you have — `title`, `year`, and the full `ids` object.**
@@ -15696,6 +15910,8 @@ On [`POST /sync/history`](/api-reference/simkl/add-to-history), an item in the t
 > ```
 >
 > They do not echo `tvdb`, `anidb`, `hulu`, or `crunchyroll` back. Always send `season` + `number` (preferred) or `tvdb` / `anidb` when identifying an episode in a request.
+
+Each episode in [`/tv/episodes/{id}`](/api-reference/simkl/get-tv-episodes) and [`/anime/episodes/{id}`](/api-reference/simkl/get-anime-episodes) also has `tmdb`: its TMDB `season` and `episode`, or `null`. See [`ext_ids`](#ext-ids) for which TMDB show they are on.
 
 ## Tips for sending media objects
 
@@ -16449,7 +16665,7 @@ Omit `sort` to get the order the list owner chose. Add `extended=full` for an `o
 
 **Two numbers place each title.** `position` is its place in *this response*, following whatever `sort` you asked for and continuing across pages. `user_position` is its place in the list's own order, whatever the sort — the number you send back to [move a title](#edit-a-custom-list). On an auto list `user_position` is `null`, because its rules order it.
 
-Item shape varies by media type: series carry `total_episodes`, `network` and `next_episode_date`, TV adds `total_seasons`, movies carry `budget`, `box_office` and `dvd_date`, and anime carries `anime_type` and `mapped_tvdb_seasons`. Since a list holds one media type, branch once on `media_type` rather than per item. The external ratings key follows suit — `mal` on an anime list, `imdb` everywhere else.
+Item shape varies by media type: series carry `total_episodes`, `total_specials`, `network` and `next_episode_date`, TV adds `total_seasons`, movies carry `budget`, `box_office` and `dvd_date`, and anime carries `anime_type` and `mapped_tvdb_seasons`. Since a list holds one media type, branch once on `media_type` rather than per item. The external ratings key follows suit — `mal` on an anime list, `imdb` everywhere else.
 
 **3. Page through, if the list is long**
 
@@ -16484,6 +16700,8 @@ Users build a collection on the website by giving their lists the same title, ea
 
 Each entry is a normal list: open a tab with `GET /lists/{id}` using its `id`. Only the one the user opens needs fetching — see [Fetch lazily, cache locally](#fetch-lazily-cache-locally).
 
+**Franchises on title pages.** Simkl's official franchise lists also come with the titles in them: [`GET /movies/{id}`](/api-reference/simkl/get-movie) and [`GET /tv/{id}`](/api-reference/simkl/get-tv-show) return `franchises`, the franchise lists that include that title, each with up to five preview titles. Open one with `GET /lists/{id}` using its `id`. Anime rarely have one; the titles connected to an anime are in `relations` on [`GET /anime/{id}`](/api-reference/simkl/get-anime).
+
 ## Edit a custom list
 
 Seven endpoints write. Every one needs an [AUTH V2](/api-reference/auth-v2) token with the `media:write` [scope](/api-reference/oauth2-scopes), for a **PRO or VIP** account. A free account gets **`403 premium_only`** — on writes the refusal is a real error, not the `200` card that reads return.
@@ -16492,6 +16710,7 @@ Seven endpoints write. Every one needs an [AUTH V2](/api-reference/auth-v2) toke
 | - | - |
 | Create a list | [`POST /lists`](/api-reference/simkl/create-list) |
 | Rename it, describe it, tag it, share it, change its privacy or order | [`POST /lists/{id}`](/api-reference/simkl/update-list) |
+| Pin or unpin it | [`POST /lists/{id}`](/api-reference/simkl/update-list) with `pinned` — see [Pin a list](#pin-a-list) |
 | Delete it | [`DELETE /lists/{id}`](/api-reference/simkl/delete-list) |
 | Add titles, move them, set their notes | [`POST /lists/{id}/items`](/api-reference/simkl/add-list-items) |
 | Remove titles | [`POST /lists/{id}/items/remove`](/api-reference/simkl/remove-list-items) |
@@ -16588,6 +16807,29 @@ Collaborators are set on [`POST /lists/{id}`](/api-reference/simkl/update-list) 
 
 [`POST /lists/favorites`](/api-reference/simkl/add-favorites) is the shortcut for favorites: each title goes to the user's favorite list of its own media type, created on the first favorite of that type.
 
+### Pin a list
+
+A pin keeps a list at the top of the user's own lists. Send `"pinned": true` to [`POST /lists/{id}`](/api-reference/simkl/update-list), and `"pinned": false` to unpin:
+
+```bash theme={"theme":{"light":"github-light","dark":"vesper"}}
+curl -X POST "https://api.simkl.com/lists/239040?client_id=YOUR_CLIENT_ID&app-name=my-app-name&app-version=1.0" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "User-Agent: my-app-name/1.0" \
+  -H "Content-Type: application/json" \
+  -d '{"pinned": true}'
+```
+
+* **The pin belongs to the user, not to the list.** Nobody else sees it, and the list's owner is not affected.
+* **It needs no permission on the list.** The user can pin any list they can read, of any type, including recommendation, auto and favorite lists. A private list they can't open answers `403 private_list`.
+* **It needs what every list write needs:** an AUTH V2 token with `media:write`, on a PRO or VIP account.
+* **It sets a value, it doesn't toggle.** Sending the same value again is a `200` and changes nothing. The strings `"true"` and `"false"` work too. Anything else is a `400`: *pinned must be true or false*.
+* **Send it alone, or only with keys the user may change.** If the request also has a key the user may not change, the whole request is refused and the pin isn't saved.
+* **The answer doesn't contain `pinned`.** Read it from [`GET /lists/user/{userId}`](/api-reference/simkl/get-user-lists) for the user's own account. There, pinned lists come first under any sort, newest pin first.
+* **Someone else's list shows there only if the user follows it or collaborates on it**, and your app asks for those with `?followed=true` or `?collaborants=true`. Pinning any other list saves the pin, but it won't show in the user's lists.
+* **A new list can start pinned.** Send `"pinned": true` with [`POST /lists`](/api-reference/simkl/create-list).
+
+A pin does not change the list's `updated_at`. It moves the user's own `custom_lists` in [`/sync/activities`](/guides/sync#custom-lists-have-their-own-timestamps), in the bucket of that list's type, even when someone else owns the list. Pinning on simkl.com does the same.
+
 ## Fetch lazily, cache locally
 
 Custom Lists are the easiest endpoint on the API to over-call, because the natural UI — a screen of lists, each opening into its items — invites a fetch per screen. Three rules keep an app that browses lists constantly down to a handful of requests a day. A service that runs without a user in front of it has stricter rules — see [Syncing lists from a background service](#syncing-lists-from-a-service).
@@ -16620,6 +16862,8 @@ Two signals, in increasing precision:
 | `updated_at` on each list from `GET /lists/user/{userId}` | **Which** list changed |
 
 So the cheap loop is: poll activities → if the bucket moved, refetch the *index* → compare each list's `updated_at` against your cached copy → refetch only the lists whose timestamp moved, and only when the user opens them.
+
+**A pin doesn't move `updated_at`.** When the user pins or unpins a list, the activity bucket moves but the list's `updated_at` stays the same. Take `pinned` from the index you just refetched, and don't refetch the list itself.
 
 Beyond that, refresh on an explicit pull-to-refresh and nothing else. There is no need for a timer.
 
@@ -17268,6 +17512,7 @@ curl -X POST "https://api.simkl.com/sync/history/remove?client_id=$CLIENT_ID&app
 > * **Set status without touching episodes.** Pass `status: "watching"` (or any other status) on the show to move the watchlist bucket without auto-marking episodes.
 > * **Episode-level `ids` override `number`.** When an episode object includes `ids.tmdb` (the TMDB episode ID), `ids.tvdb` or `ids.anidb`, those IDs take precedence over the `number` field for matching, and the `number` can be left out — useful for absolute-order anime numbering or specials whose episode numbers don't line up across sources. That said, **prefer `season` + `number` when you have them** — episode IDs can be re-issued when catalogs merge or re-number, while `S1E4` is stable forever (see [Episode IDs](/conventions/standard-media-objects#episode)).
 > * **Numbers from TMDB.** Season and episode numbers are read as Simkl's own. If yours come from TMDB, add `use_tmdb_seasons: true` to the item and they are matched to the same episodes on Simkl, even where the two catalogs number them differently.
+> * **A TMDB show that holds part of a Simkl show.** TMDB sometimes lists part of a show on its own, a revival for example. Name the show by that TMDB show's ID and send its own season and episode numbers with `use_tmdb_seasons: true`. The Simkl show's [`ext_ids.tmdb`](/conventions/standard-media-objects#ext-ids) lists these shows.
 > * **Skip the auto-fill.** Add `?skip_auto_watching=yes` to suppress the auto-mark behavior for shows posted without explicit episodes. Only takes effect when the request also sets an explicit `status` on the show.
 
 
@@ -19068,7 +19313,7 @@ The flags below shape what `/sync/all-items` returns and what `/sync/history` do
 | `extended=ids_only` | `GET /sync/all-items` | Same, plus external IDs (`imdb`, `tmdb`, `tvdb`, `mal`, …). |
 | `extended=full` | `GET /sync/all-items` | **Required to get per-episode `seasons[].episodes[]` arrays** — without it, `episode_watched_at` and `include_all_episodes` do nothing. Necessary but not always sufficient: on its own it loads episodes for `watching` / `hold` / `plantowatch` only; `completed` and `dropped` also need `include_all_episodes`. The only *metadata* it adds is `runtime` — `title`, `poster`, `year`, and `ids` come back regardless, and this endpoint never returns `overview` / `fanart` / `genres` / `ratings` (use the detail endpoints for those). Large payload: pair with `date_from` on Phase 2 deltas. The one expected full-library use is the episode baseline on first sync (see [Phase 1](#phase-1-initial-sync)). |
 | `extended=full_anime_seasons` | `GET /sync/all-items` (anime) | At the **show** level, adds `mapped_tvdb_seasons: [n,…]` mapping each Simkl/AniDB season to a TVDB season. At the **episode** level, adds a `tvdb: \{ season, episode \}` block on every anime episode. Anime apps that index against TVDB don't need a second lookup. |
-| `extended=full_seasons_tmdb` | `GET /sync/all-items` | Like `full`, plus a `tmdb: \{ season, episode \}` block on each episode with the episode's numbers on TMDB, on TV shows and anime. A TV episode that has no TMDB numbers has no `tmdb` block; an anime episode that has none gets its `tvdb` block instead. Send the numbers back with `use_tmdb_seasons: true` on [`POST /sync/history`](/api-reference/simkl/add-to-history) and they mark the same episodes. `extended` values can be combined with commas, e.g. `full_anime_seasons,full_seasons_tmdb`. |
+| `extended=full_seasons_tmdb` | `GET /sync/all-items` | Like `full`, plus a `tmdb: \{ season, episode \}` block on each episode with the episode's numbers on TMDB, on TV shows and anime. A TV episode that has no TMDB numbers has no `tmdb` block; an anime episode that has none gets its `tvdb` block instead. Each show block also carries [`ext_ids`](/conventions/standard-media-objects#ext-ids), which says which TMDB show the numbers are on where TMDB lists part of a title on its own. Send the numbers back with `use_tmdb_seasons: true` on [`POST /sync/history`](/api-reference/simkl/add-to-history) and they mark the same episodes. `extended` values can be combined with commas, e.g. `full_anime_seasons,full_seasons_tmdb`. |
 | `episode_watched_at=yes` | `GET /sync/all-items` | Adds per-episode `watched_at` timestamps to every episode in the response. **Requires `extended=full`** — it's a modifier on already-loaded episodes, so on its own it does nothing (also see `include_all_episodes`). Significantly larger response; pair with `date_from` outside the first-sync baseline. |
 | `include_all_episodes=yes` *(or `=original`)* | `GET /sync/all-items` | **Requires `extended=full`** (no effect without it). Loads `seasons[].episodes[]` for items in **every** watchlist status — including `completed` and `dropped`, which skip episode loading by default. `yes` fills in virtual episode rows (stamped with the show's last-watched time) for completed entries that have no per-episode data — complete coverage, approximate dates. `original` returns only the episodes the user actually recorded, with their real dates — accurate, but can return **fewer** rows than `watched_episodes_count` for a show the user marked complete in a single action. |
 | `next_watch_info=yes` | `GET /sync/all-items` | For items with status `watching` that have a "next to see" episode, attaches a `next_to_watch_info` object (`title`, `season`, `episode`, `date`). Anime entries omit `season`. Items without a next episode (or with other statuses) don't get the field. |
@@ -19448,9 +19693,11 @@ Read `custom_lists.lists.all`, not `custom_lists.all` — the extra level leaves
 | `recommendations` | A recommendation list changed. All recommendation kinds share this bucket |
 | `auto` | The user changed an **auto list's settings**. Not when its contents refresh — see below |
 
+**Pins move them too.** When the user pins or unpins a list, the bucket of that list's type moves, and `all` with it. The list's own `updated_at` stays the same. Pinning on simkl.com does the same.
+
 **Your own [writes](/guides/custom-lists#edit-a-custom-list) move these timestamps too.** After writing, save the new values into your snapshot, or your next poll will refetch the list you just changed.
 
-**These timestamps belong to the list's owner.** Any change to a list — by the owner or a collaborator — moves the owner's `custom_lists`. A user who follows or collaborates on someone else's list sees nothing move when that list changes; see [lists the timestamp does not cover](/guides/custom-lists#syncing-lists-from-a-service).
+**These timestamps belong to the list's owner.** Any change to a list — by the owner or a collaborator — moves the owner's `custom_lists`. A user who follows or collaborates on someone else's list sees nothing move when that list changes; see [lists the timestamp does not cover](/guides/custom-lists#syncing-lists-from-a-service). The one exception is the user's own pin: pinning or unpinning a list moves the user's own `custom_lists`, whoever owns the list.
 
 **This is the gate the Custom Lists endpoints did not previously have.** It is already in the snapshot you save every poll, so compare it with the saved copy and only refetch lists when it moves. That is the difference between polling a user's lists on a timer and touching them a handful of times a day.
 

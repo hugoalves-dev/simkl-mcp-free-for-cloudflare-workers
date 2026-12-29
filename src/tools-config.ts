@@ -1,3 +1,4 @@
+import { formatWatchlistWrite } from './apps/results.js';
 import { formatList, withImdb, withRating } from './format/media.js';
 
 type ResponseFormat =
@@ -106,11 +107,16 @@ export const toolsWhitelist: ToolConfig[] = [
   }},
 
   // sync
-  { path: '/sync/add-to-list', method: 'post', responseFormat: {
-    type: 'simple',
-    template: (_: any, args: any) => `added to watchlist: ${(args.movie || args.show || args.anime)?.title}`
-  }},
-  { path: '/sync/history', method: 'post', batchArrayFields: ['movies', 'shows', 'anime', 'episodes'], legacyEpisodeAlias: true, description: 'Add one or more items to history in a single request using movies[], shows[], anime[], and/or episodes[]. The legacy single episode argument remains supported. Prefer season and number. Use an episode-specific ids.tmdb, ids.tvdb or ids.anidb only when coordinates are unknown; never send an IMDb episode ID. Top-level ID-only episodes need no parent title. Set use_tmdb_seasons on a show/anime item for TMDB coordinates. Set allow_rewatch=yes only on explicit user request, never for imports or retries; reuse rewatch_id after starting a session. Preserve an explicitly chosen watched_at. If Simkl asks for a date, ask the user. With the release-date preference, the server looks up movie release dates and air dates for specified episodes. Use shows or anime with parent title IDs when a legacy episode cannot be classified.', responseFormat: { 'type': 'json' }},
+  {
+    path: '/sync/add-to-list',
+    method: 'post',
+    description: 'Set watchlist status without recording a watch event. Send body.movies, body.shows, and/or body.anime with a destination to on every item, for example {"body":{"anime":[{"ids":{"simkl":38243},"to":"plantowatch"}]}}. Reuse known Simkl or external IDs and call this directly without a search or library read. Items may have different destinations. Prefer plantowatch, completed, or dropped for movies. Read the returned outcome and reported statuses before confirming. Verify ambiguous outcomes before attempting another write.',
+    responseFormat: {
+      type: 'simple',
+      template: (result, args) => formatWatchlistWrite(result, args.body),
+    },
+  },
+  { path: '/sync/history', method: 'post', batchArrayFields: ['movies', 'shows', 'anime', 'episodes'], legacyEpisodeAlias: true, description: 'Add one or more items to history in a single request using movies[], shows[], anime[], and/or episodes[]. Reuse known IDs without preflight search or watchlist reads. Check the returned counts, not_found entries, and added.statuses before confirming; verify ambiguous writes before retrying. The legacy single episode argument remains supported. Prefer season and number. Use an episode-specific ids.tmdb, ids.tvdb or ids.anidb only when coordinates are unknown; never send an IMDb episode ID. Top-level ID-only episodes need no parent title. Set use_tmdb_seasons on a show/anime item for TMDB coordinates. Set allow_rewatch=yes only on explicit user request, never for imports or retries; reuse rewatch_id after starting a session. Preserve an explicitly chosen watched_at. If Simkl asks for a date, ask the user. With the release-date preference, the server looks up movie release dates and air dates for specified episodes. Use shows or anime with parent title IDs when a legacy episode cannot be classified.', responseFormat: { 'type': 'json' }},
   { path: '/sync/history/remove', method: 'post', batchArrayFields: ['movies', 'shows', 'anime', 'episodes'], legacyEpisodeAlias: true, description: 'Remove canonical watch history or library entries using movies[], shows[], anime[], and/or episodes[]. Prefer season and number; use TMDB, TVDB or AniDB episode IDs only when coordinates are unknown. Set use_tmdb_seasons for TMDB coordinates. This can remove the original watch and watchlist entry. To delete only a rewatch session while preserving canonical history, use simkl_delete_rewatch with its required rewatch_id.', responseFormat: { 'type': 'json' }},
   { path: '/sync/ratings', method: 'post', responseFormat: { 'type': 'json' }},
   { path: '/sync/ratings/remove', method: 'post', responseFormat: { 'type': 'json' }},
@@ -209,10 +215,21 @@ export const toolsWhitelist: ToolConfig[] = [
   {
     path: '/sync/all-items/:type/:status',
     method: 'get',
-    description: 'Search the authenticated user’s cached watchlist. Filters by media type, status, and title, then returns compact matching items with progress, next episode, rating, and a Simkl link. Set memos=yes to include memo text and privacy when available.',
+    description: 'Search the authenticated user’s cached watchlist with watch, added, and rating dates. For recently watched titles, use sort_by=last_watched_at and watched_only=true. Add status=completed for recent watches among completed titles. Uses canonical title-level activity. Rewatch sessions are available through the separate rewatch tools.',
     custom: {
       name: 'simkl_get_watchlist',
-      schema: "z.object({ type: z.enum(['shows', 'movies', 'anime']).optional(), status: z.enum(['watching', 'plantowatch', 'hold', 'completed', 'dropped']).optional(), title: z.string().optional().describe('Case-insensitive title substring.'), memos: z.literal('yes').optional().describe('Include memo text and privacy from the library cache.'), limit: z.number().int().min(1).max(100).optional().describe('Maximum results; defaults to 50.'), offset: z.number().int().min(0).optional().describe('Zero-based number of matching results to skip; defaults to 0.') }).strict()",
+      schema: `z.object({
+        type: z.enum(['shows', 'movies', 'anime']).optional(),
+        status: z.enum(['watching', 'plantowatch', 'hold', 'completed', 'dropped']).optional(),
+        title: z.string().optional().describe('Case-insensitive title substring.'),
+        memos: z.literal('yes').optional().describe('Include memo text and privacy from the library cache.'),
+        sort_by: z.enum(['last_watched_at', 'added_to_watchlist_at', 'user_rated_at']).optional().describe('Sort all matches before pagination. Unknown dates come last. Omit to keep the default library order.'),
+        sort_order: z.enum(['asc', 'desc']).optional().describe('Chronological direction when sort_by is set. Defaults to desc.'),
+        watched_since: z.iso.datetime({ offset: true }).optional().describe('Inclusive cutoff against last_watched_at, with a timezone. Excludes unknown watch dates.'),
+        watched_only: z.boolean().optional().describe('Keep titles with recorded viewing activity, including unknown watch dates when there is no cutoff.'),
+        limit: z.number().int().min(1).max(100).optional().describe('Maximum results. Defaults to 50.'),
+        offset: z.number().int().min(0).optional().describe('Zero-based number of matching results to skip. Defaults to 0.')
+      }).strict()`,
       handler: `async (args: any) => {
         try {
           if (!hooks.getWatchlist) throw new Error('Cached watchlist is unavailable');

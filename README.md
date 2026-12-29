@@ -41,21 +41,17 @@ Point a compatible MCP client at the `/mcp` URL and complete Simkl OAuth authori
 
 Interactive Simkl workflows inside ChatGPT.
 
-### Trending anime and discovery
+### [Trending anime on Simkl](https://simkl.com/anime/best-anime/most-watched/)
 
-![Trending anime](docs/screenshots/trending-anime.webp)
+![Trending anime on Simkl](static/screenshots/trending-anime.webp)
 
 ### Personalized recommendations
 
-![Personalized recommendations](docs/screenshots/personalized-recommendations.webp)
-
-### Watchlist tracking
-
-![Watchlist tracking](docs/screenshots/watchlist-tracking.webp)
+![Personalized recommendations](static/screenshots/personalized-recommendations.webp)
 
 ### Viewing statistics
 
-![Viewing statistics](docs/screenshots/viewing-statistics.webp)
+![Viewing statistics](static/screenshots/viewing-statistics.webp)
 
 ## Highlights
 
@@ -162,6 +158,35 @@ Calendar airing tools (`simkl_get_airing_shows` and `simkl_get_airing_anime`) ac
 - **Resources**: `watchlist/{type}/{status}`, `trending/{type}/{interval}`
 
 Under AUTH V2, search, best, live genre, user stats, Custom Lists and all writes need the user's access token; without one these tools fail locally with a clear message and send nothing. Title details, episode lists, `/redirect` ID lookups and `data.simkl.in` files (trending, calendar) stay public and never send a token.
+
+### Change watchlist status or record history
+
+For a status-only change, call `simkl_add_to_watchlist` once with the known Simkl
+or external ID. Put `to` on each item under `body.movies`, `body.shows`, or
+`body.anime`. An anime status update can use these arguments.
+
+```json
+{"body":{"anime":[{"ids":{"simkl":38243},"to":"plantowatch"}]}}
+```
+
+Use `simkl_mark_watched` to record a watch event. Simkl also updates the
+watchlist as part of that call. Reuse known IDs and episode coordinates so the
+update can proceed directly. Report the applied changes, any unmatched items,
+and the status Simkl returned. Verify ambiguous outcomes before retrying.
+
+### Find recently watched titles
+
+Use `simkl_get_watchlist` to find recent watches across statuses in your cached library.
+
+```json
+{"type":"anime","sort_by":"last_watched_at","watched_only":true,"limit":10}
+```
+
+Add `"status":"completed"` to narrow the results to completed titles. The last watch date describes title-level activity and can differ from the date the title was completed. `watched_since` accepts an ISO 8601 date-time with a timezone and includes watches at the cutoff. `watched_only` keeps titles with recorded viewing activity, including unknown-date watches when there is no cutoff.
+
+You can also sort by `added_to_watchlist_at` or `user_rated_at`. Set `sort_order` to `asc` for oldest first or omit it for newest first. Unknown dates sort last in either direction, with ties ordered by media type and Simkl ID. Filters and sorting run before pagination. Omitting `sort_by` preserves the default library order.
+
+Structured items include the three timestamps, with `null` for unavailable dates, and `last_watched` for episodic titles. Simkl's “Very long time ago” placeholder is returned as a null watch timestamp with `last_watched_at_unknown: true`. Compact text displays available dates and labels the placeholder “Very long time ago”. The query uses canonical title-level activity. Separate rewatch sessions and episode-level history are outside its coverage. Sorting and filtering use the existing per-account cache and make no additional Simkl API requests.
 
 ### Edit library dates and memos
 
@@ -395,3 +420,26 @@ to override the origin used by CI.
 The deployment workflow runs `bun run smoke:capabilities "$WORKER_URL"` after a
 successful deployment and compares its public catalog to the local build. The
 same command can be run against `http://localhost:8787` during `bun run dev`.
+
+### Landing page and search indexing
+
+Wrangler serves the landing page, catalog and screenshots from the same Worker.
+The screenshots published with the page live in `static/screenshots/`. The
+watchlist demo shows the real app running with fixture data in the browser harness.
+To refresh it, run `bun run build:apps`, then
+`WATCHLIST_CAPTURE=watchlist.png node tests/apps-browser.mjs` and convert the
+900 × 640 capture to WebP. The original capture remains in `docs/screenshots/`.
+
+The public canonical origin is `https://mcp-simkl.hugojava.dev`. Alternate hosts
+serve their own connection URL and send `X-Robots-Tag: noindex` on the landing
+page and public assets. To index a self-hosted site, update the canonical host
+in `src/index.ts` and the canonical, social, and structured-data URLs in
+`static/index.html`, along with `static/robots.txt` and `static/sitemap.xml`.
+Configure the Worker custom domain and Simkl OAuth callback for that hostname.
+
+After deploying, add the domain or HTTPS URL-prefix property in Google Search
+Console and verify ownership with one of its offered methods. Submit
+`/sitemap.xml` in Sitemaps, then use URL Inspection to test the canonical page
+and request indexing. Check the Page Indexing and Core Web Vitals reports over
+time. Lighthouse or PageSpeed Insights can diagnose mobile performance before
+field data is available.

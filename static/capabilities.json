@@ -2452,23 +2452,13 @@
     },
     {
       "name": "simkl_add_to_watchlist",
-      "description": "Add to Watchlist",
+      "description": "Set watchlist status without recording a watch event. Send body.movies, body.shows, and/or body.anime with a destination to on every item, for example {\"body\":{\"anime\":[{\"ids\":{\"simkl\":38243},\"to\":\"plantowatch\"}]}}. Reuse known Simkl or external IDs and call this directly without a search or library read. Items may have different destinations. Prefer plantowatch, completed, or dropped for movies. Read the returned outcome and reported statuses before confirming. Verify ambiguous outcomes before attempting another write.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "body": {
             "type": "object",
             "properties": {
-              "to": {
-                "type": "string",
-                "enum": [
-                  "watching",
-                  "plantowatch",
-                  "hold",
-                  "completed",
-                  "dropped"
-                ]
-              },
               "movies": {
                 "type": "array",
                 "items": {
@@ -2540,8 +2530,21 @@
                         }
                       },
                       "additionalProperties": {}
+                    },
+                    "to": {
+                      "type": "string",
+                      "enum": [
+                        "watching",
+                        "plantowatch",
+                        "hold",
+                        "completed",
+                        "dropped"
+                      ]
                     }
                   },
+                  "required": [
+                    "to"
+                  ],
                   "additionalProperties": {}
                 }
               },
@@ -2711,8 +2714,21 @@
                         },
                         "additionalProperties": {}
                       }
+                    },
+                    "to": {
+                      "type": "string",
+                      "enum": [
+                        "watching",
+                        "plantowatch",
+                        "hold",
+                        "completed",
+                        "dropped"
+                      ]
                     }
                   },
+                  "required": [
+                    "to"
+                  ],
                   "additionalProperties": {}
                 }
               },
@@ -2882,13 +2898,26 @@
                         },
                         "additionalProperties": {}
                       }
+                    },
+                    "to": {
+                      "type": "string",
+                      "enum": [
+                        "watching",
+                        "plantowatch",
+                        "hold",
+                        "completed",
+                        "dropped"
+                      ]
                     }
                   },
+                  "required": [
+                    "to"
+                  ],
                   "additionalProperties": {}
                 }
               }
             },
-            "additionalProperties": {}
+            "additionalProperties": false
           }
         },
         "required": [
@@ -2921,17 +2950,11 @@
       },
       "execution": {
         "taskSupport": "forbidden"
-      },
-      "_meta": {
-        "ui": {
-          "resourceUri": "ui://simkl/episodes/v1.html"
-        },
-        "ui/resourceUri": "ui://simkl/episodes/v1.html"
       }
     },
     {
       "name": "simkl_mark_watched",
-      "description": "Add one or more items to history in a single request using movies[], shows[], anime[], and/or episodes[]. The legacy single episode argument remains supported. Prefer season and number. Use an episode-specific ids.tmdb, ids.tvdb or ids.anidb only when coordinates are unknown; never send an IMDb episode ID. Top-level ID-only episodes need no parent title. Set use_tmdb_seasons on a show/anime item for TMDB coordinates. Set allow_rewatch=yes only on explicit user request, never for imports or retries; reuse rewatch_id after starting a session. Preserve an explicitly chosen watched_at. If Simkl asks for a date, ask the user. With the release-date preference, the server looks up movie release dates and air dates for specified episodes. Use shows or anime with parent title IDs when a legacy episode cannot be classified.",
+      "description": "Add one or more items to history in a single request using movies[], shows[], anime[], and/or episodes[]. Reuse known IDs without preflight search or watchlist reads. Check the returned counts, not_found entries, and added.statuses before confirming; verify ambiguous writes before retrying. The legacy single episode argument remains supported. Prefer season and number. Use an episode-specific ids.tmdb, ids.tvdb or ids.anidb only when coordinates are unknown; never send an IMDb episode ID. Top-level ID-only episodes need no parent title. Set use_tmdb_seasons on a show/anime item for TMDB coordinates. Set allow_rewatch=yes only on explicit user request, never for imports or retries; reuse rewatch_id after starting a session. Preserve an explicitly chosen watched_at. If Simkl asks for a date, ask the user. With the release-date preference, the server looks up movie release dates and air dates for specified episodes. Use shows or anime with parent title IDs when a legacy episode cannot be classified.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3836,12 +3859,6 @@
       },
       "execution": {
         "taskSupport": "forbidden"
-      },
-      "_meta": {
-        "ui": {
-          "resourceUri": "ui://simkl/episodes/v1.html"
-        },
-        "ui/resourceUri": "ui://simkl/episodes/v1.html"
       }
     },
     {
@@ -4706,12 +4723,6 @@
       },
       "execution": {
         "taskSupport": "forbidden"
-      },
-      "_meta": {
-        "ui": {
-          "resourceUri": "ui://simkl/episodes/v1.html"
-        },
-        "ui/resourceUri": "ui://simkl/episodes/v1.html"
       }
     },
     {
@@ -4997,12 +5008,6 @@
       },
       "execution": {
         "taskSupport": "forbidden"
-      },
-      "_meta": {
-        "ui": {
-          "resourceUri": "ui://simkl/episodes/v1.html"
-        },
-        "ui/resourceUri": "ui://simkl/episodes/v1.html"
       }
     },
     {
@@ -12686,7 +12691,7 @@
     },
     {
       "name": "simkl_get_watchlist",
-      "description": "Search the authenticated user’s cached watchlist. Filters by media type, status, and title, then returns compact matching items with progress, next episode, rating, and a Simkl link. Set memos=yes to include memo text and privacy when available.",
+      "description": "Search the authenticated user’s cached watchlist with watch, added, and rating dates. For recently watched titles, use sort_by=last_watched_at and watched_only=true. Add status=completed for recent watches among completed titles. Uses canonical title-level activity. Rewatch sessions are available through the separate rewatch tools.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -12717,14 +12722,41 @@
             "type": "string",
             "const": "yes"
           },
+          "sort_by": {
+            "description": "Sort all matches before pagination. Unknown dates come last. Omit to keep the default library order.",
+            "type": "string",
+            "enum": [
+              "last_watched_at",
+              "added_to_watchlist_at",
+              "user_rated_at"
+            ]
+          },
+          "sort_order": {
+            "description": "Chronological direction when sort_by is set. Defaults to desc.",
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "watched_since": {
+            "description": "Inclusive cutoff against last_watched_at, with a timezone. Excludes unknown watch dates.",
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "watched_only": {
+            "description": "Keep titles with recorded viewing activity, including unknown watch dates when there is no cutoff.",
+            "type": "boolean"
+          },
           "limit": {
-            "description": "Maximum results; defaults to 50.",
+            "description": "Maximum results. Defaults to 50.",
             "type": "integer",
             "minimum": 1,
             "maximum": 100
           },
           "offset": {
-            "description": "Zero-based number of matching results to skip; defaults to 0.",
+            "description": "Zero-based number of matching results to skip. Defaults to 0.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -13271,6 +13303,57 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 10
+                },
+                "last_watched_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_watched_at_unknown": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "added_to_watchlist_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "user_rated_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "last_watched": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^S\\d+E\\d+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
