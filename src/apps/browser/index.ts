@@ -2,7 +2,7 @@ import { dashboard } from './statistics';
 import { App, applyDocumentTheme, applyHostStyleVariables, type McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
-  bestTools, listsResult, calendarResult, detailTools, episodeResult, episodeTools, genreTools, LIBRARY_PAGE_SIZE, libraryTool, mediaResult,
+  ARTWORK_ORIGIN, bestTools, listsResult, calendarResult, detailTools, episodeResult, episodeTools, genreTools, LIBRARY_PAGE_SIZE, libraryTool, mediaResult,
   SEARCH_PAGE_SIZE, searchTool, trendingTools, writeResult, writeTools, type Episode, type Media, type MediaType,
 } from '../contract';
 
@@ -138,6 +138,16 @@ function renderCards() {
 function showResults(raw: unknown, request: ToolCall, append = false) {
   const data = mediaResult.safeParse(raw);
   if (!data.success) throw new ToolError('Simkl returned an unexpected result.');
+  if (library && data.data.navigation) {
+    const selectedType = type.value;
+    for (const key of data.data.navigation) {
+      const option = type.querySelector<HTMLOptionElement>(`option[value="${key}"]`);
+      if (option) type.append(option);
+    }
+    const anime = type.querySelector<HTMLOptionElement>('option[value="anime"]');
+    if (anime) anime.hidden = !data.data.navigation.includes('anime') && selectedType !== 'anime';
+    type.value = selectedType;
+  }
   const items = append ? [...entries, ...data.data.items] : data.data.items;
   entries = [...new Map(items.map(item => [`${item.type}:${item.id}`, item])).values()];
   next = data.data.next;
@@ -369,7 +379,7 @@ function renderCalendar(raw: unknown, request: ToolCall) {
             .filter(Boolean)
             .join(' · ');
           info.append(open, element('p', description));
-          row.append(element('time', timed ? clock.format(instant) : 'Time TBA'), info);
+          row.append(element('time', timed ? clock.format(instant) : item.has_time === false ? group : 'Time TBA'), info);
           cards.append(row);
         }
         say(
@@ -564,6 +574,10 @@ function renderLists(raw: unknown, request: ToolCall, append: boolean) {
   heading.tabIndex = -1;
   detail.prepend(heading);
   if (!append) requestAnimationFrame(() => heading.focus());
+  if (meta?.pinned !== undefined) {
+    actions.append(button(meta.pinned ? 'Unpin' : 'Pin', () =>
+      mutate('simkl_update_custom_list', { list_id, pinned: !meta.pinned }, home)));
+  }
   if (can('title') && current.listType !== 'recommendations')
     actions.append(
       button('Rename', () =>
@@ -818,6 +832,28 @@ function renderDetail(item: Media) {
   const simklPath = item.type === 'tv' ? 'tv' : item.type;
   const link = element('a', 'Open on Simkl'); link.href = `https://simkl.com/${simklPath}/${item.id}/`; link.target = '_blank'; link.rel = 'noopener noreferrer';
   const actions = element('div', undefined, 'actions');
+  const franchises = element('section');
+  if (item.franchises?.length) franchises.append(element('h2', 'Franchises'));
+  for (const list of item.franchises ?? []) {
+    franchises.append(element('h3', list.name));
+    if (list.description?.short) franchises.append(element('p', list.description.short));
+    if (list.counts?.items !== undefined) franchises.append(element('p', String(list.counts.items) + ' titles'));
+    for (const preview of list.top_items ?? []) {
+      const row = element('div', [preview.title, preview.release_date ?? preview.year].filter(Boolean).join(' · '));
+      if (preview.poster && /^[0-9]+\/[a-z0-9_-]+$/i.test(preview.poster)) {
+        const image = element('img');
+        image.src = ARTWORK_ORIGIN + '/posters/' + preview.poster + '_m.webp';
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('error', () => image.remove(), { once: true });
+        image.width = 48;
+        image.loading = 'lazy';
+        row.prepend(image);
+      }
+      franchises.append(row);
+    }
+    franchises.append(button('Open full list · PRO/VIP', () => void load({ name: listTool, arguments: { list_id: list.id, page: 1, limit: 24 } })));
+  }
   const episodes = element('section');
   const key = item.type === 'tv' ? 'shows' : item.type;
   const entry = { ids: { simkl: item.id } };
@@ -868,7 +904,8 @@ function renderDetail(item: Media) {
   detail.replaceChildren(
     title, poster, element('p', [mediaLabels[item.type], item.year, item.status && statusLabels[item.status], item.rating !== undefined && `Simkl ${item.rating}/10`,
       item.watched !== undefined && item.total !== undefined && `${item.watched}/${item.total} episodes`].filter(Boolean).join(' · ')), link,
-    ...(item.overview ? [element('p', item.overview)] : []), actions, episodes,
+    ...(item.overview ? [element('p', item.overview)] : []), actions, episodes, franchises,
+    ...(item.total_specials ? [element('p', String(item.total_specials) + ' specials')] : []),
   );
   detail.hidden = false;
   requestAnimationFrame(() => title.focus());

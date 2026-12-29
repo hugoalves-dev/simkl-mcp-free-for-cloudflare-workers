@@ -40,7 +40,7 @@ export function registerCapabilities(server: McpServer, client: SimklClient, lib
         const settings = await library.getSettings(token);
         const preferences = userPreferences(settings);
         const hideAnime = args.type === undefined && preferences.hide_anime === true;
-        const { rows, next } = watchlistPage(hideAnime ? { ...items, anime: [] } : items, args);
+        const { rows, next, order } = watchlistPage(hideAnime ? { ...items, anime: [] } : items, args, preferences.nav_order ?? 0);
         const hideRatings = isRecord(preferences.spoilers) && preferences.spoilers.hide_ratings === true;
         const language = isRecord(settings.account) ? settings.account.anime_title_language : undefined;
         const visible = rows.map(({ item, mediaType }) => ({
@@ -54,7 +54,11 @@ export function registerCapabilities(server: McpServer, client: SimklClient, lib
           },
         }));
         const lines = visible.map(({ item, mediaType }) => formatWatchlistItem(item, mediaType, args.memos === 'yes'));
-        return { text: lines.length ? lines.join('\n') : 'no watchlist items matched', structuredContent: libraryData(visible, next) };
+        return { text: lines.length ? lines.join('\n') : 'no watchlist items matched', structuredContent: {
+          ...libraryData(visible, next),
+          navigation: order.filter(key => key !== 'anime' || preferences.hide_anime !== true)
+            .map(key => key === 'shows' ? 'tv' : key),
+        } };
       },
       write: async (path, options) => {
         if (path !== '/sync/history') return library.write(path, options);

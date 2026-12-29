@@ -21,7 +21,30 @@ const rating = z.number().min(0).max(10).optional();
 export const mediaType = z.enum(['tv', 'movies', 'anime']);
 export type MediaType = z.infer<typeof mediaType>;
 
+export const franchise = z.object({
+  id: z.number().int().positive(), name: z.string().max(255), slug: z.string().optional(),
+  description: z.object({ short: z.string().nullish() }).nullish(),
+  counts: z.record(z.string(), z.number()).nullish(),
+  created_at: z.string().nullish(), updated_at: z.string().nullish(),
+  top_items: z.array(z.object({
+    ids: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).optional(),
+    title: z.string(), release_date: z.string().nullish(), poster: z.string().nullish(),
+    year: z.number().nullish(), type: z.string().optional(),
+  })).max(5).optional(),
+});
+
+const coordinate = z.number().int().nonnegative();
+const ranges = z.array(z.union([coordinate, z.tuple([coordinate, coordinate])]));
+const mappings = z.array(z.object({
+  ext_id: z.string(), seasons: ranges, episodes: ranges.nullable(),
+  ext_seasons: ranges.nullable(), ext_episodes: ranges.nullable(),
+}));
+export const externalIds = z.object({ tmdb: mappings.optional(), mal: mappings.optional() }).nullable();
+
 const media = z.object({
+  ext_ids: externalIds.optional(),
+  franchises: z.array(franchise).optional(),
+  total_specials: z.number().int().nonnegative().optional(),
   id: z.number().int().positive(),
   type: mediaType,
   title: z.string().max(250),
@@ -36,6 +59,7 @@ const media = z.object({
 });
 
 const episode = z.object({
+  tmdb: z.object({ season: coordinate, episode: coordinate }).nullish(),
   season: z.number().int().nonnegative(),
   number: z.number().int().positive(),
   title: z.string().max(250).optional(),
@@ -49,7 +73,7 @@ const episode = z.object({
 
 const airing = z.object({
   id: z.number().int().positive(), type: z.enum(['tv', 'anime']), title: z.string().max(250),
-  year: z.number().int().optional(), date: z.string().max(40), season: z.number().int().nonnegative().optional(),
+  year: z.number().int().optional(), date: z.string().max(40), has_time: z.boolean().optional(), season: z.number().int().nonnegative().optional(),
   episode: z.number().int().nonnegative().optional(), episodeTitle: z.string().max(250).optional(), rank: z.number().optional(),
 });
 const metric = z.object({ label: z.string().max(120), value: z.union([z.string().max(120), z.number(), z.boolean()]) });
@@ -63,6 +87,7 @@ const rewatch = z.object({ id: z.number().int().positive(), rewatchId: z.number(
   total: z.number().int().nonnegative().optional(), date: z.string().max(40).optional() });
 
 export const mediaResult = z.object({
+  navigation: z.array(mediaType).max(3).optional(),
   kind: z.literal('media'),
   items: z.array(media).max(MAX_MEDIA),
   next: z.number().int().nonnegative().optional(),

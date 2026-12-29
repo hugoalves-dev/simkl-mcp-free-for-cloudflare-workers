@@ -129,9 +129,9 @@ export const toolsWhitelist: ToolConfig[] = [
     template: (results: any) => formatList(results, undefined, 20, 'anime')
   }},
 
-  { path: '/tv/:id', method: 'get', authorization: 'none', responseFormat: { type: 'json', mediaType: 'tv' }},
-  { path: '/movies/:id', method: 'get', authorization: 'none', responseFormat: { type: 'json', mediaType: 'movies' }},
-  { path: '/anime/:id', method: 'get', authorization: 'none', responseFormat: { type: 'json', mediaType: 'anime' }},
+  { path: '/tv/:id', method: 'get', authorization: 'none', description: 'Get tv details including official franchises. Treat top_items as previews. Open the full list only on request via simkl_get_custom_list (PRO/VIP).', responseFormat: { type: 'json', mediaType: 'tv' }},
+  { path: '/movies/:id', method: 'get', authorization: 'none', description: 'Get movies details including official franchises. Treat top_items as previews. Open the full list only on request via simkl_get_custom_list (PRO/VIP).', responseFormat: { type: 'json', mediaType: 'movies' }},
+  { path: '/anime/:id', method: 'get', authorization: 'none', description: 'Get anime details including official franchises. Treat top_items as previews. Open the full list only on request via simkl_get_custom_list (PRO/VIP). Keep anime relations separate.', responseFormat: { type: 'json', mediaType: 'anime' }},
 
   { path: '/tv/episodes/:id', method: 'get', authorization: 'none', description: 'List TV episodes with finale_type_description (Mid-season Finale, Season Finale, Series Finale, or Not a finale). A null finale_type value means Not a finale; numeric finale_type codes are omitted from the MCP response. Includes IMDb episode ratings and votes when available. When presenting results, link to the parent title on Simkl (https://simkl.com/tv/{id}/, with slug if known). Anime is unaffected.', responseFormat: { type: 'json', tvFinaleDescriptions: true }},
   { path: '/anime/episodes/:id', method: 'get', authorization: 'none', description: 'List anime episodes and specials, including IMDb ratings and votes when available. When presenting results, link to the parent title on Simkl (https://simkl.com/anime/{id}/, with slug if known).', responseFormat: { type: 'json' }},
