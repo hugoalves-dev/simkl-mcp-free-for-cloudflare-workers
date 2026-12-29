@@ -9,6 +9,12 @@ An independently maintained [Model Context Protocol (MCP)](https://modelcontextp
 > [!IMPORTANT]
 > **Unofficial, independent community project.** This MCP server is developed, hosted, and maintained by [@hugoalves-dev](https://github.com/hugoalves-dev), **not by Simkl**. There is **no official affiliation, partnership, sponsorship, endorsement, or support from Simkl**. Originally based on [srevinsaju/simkl-mcp](https://github.com/srevinsaju/simkl-mcp), this repository is maintained separately, with its own technical direction, releases, and roadmap. It is **not an upstream mirror** or an official continuation of the original project, and is not endorsed by its original maintainer.
 
+## Simkl title and calendar updates
+
+Title details include official franchise previews. Open a full franchise with `simkl_get_custom_list` (PRO/VIP). TV and anime expose `total_specials` separately and `ext_ids` for split catalogs. Use the matching TMDB show ID and `use_tmdb_seasons: true` for TMDB coordinates when adding or removing history.
+
+Calendar days without a known time follow Tokyo for anime and New York for TV. The library uses Simkl navigation preferences. Set `pinned` on creation or send just `list_id` and `pinned` to update your own pin. Refresh your own list index to see pin order.
+
 ## Public MCP server
 
 **Public endpoint operated by this project's independent maintainer (not Simkl):**

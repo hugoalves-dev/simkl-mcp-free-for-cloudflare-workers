@@ -3,7 +3,7 @@ import type { PaginationInfo } from '../api/client';
 import { isRecord } from '../library/types';
 import { watchlistActivity, type WatchlistRow } from '../library/watchlist';
 import {
-  ARTWORK_ORIGIN, MAX_EPISODES, MAX_MEDIA, detailTools, episodeTools, genreTools, searchTool,
+  ARTWORK_ORIGIN, MAX_EPISODES, MAX_MEDIA, externalIds, franchise, detailTools, episodeTools, genreTools, searchTool,
   trendingTools, writeTools, type Episode, type Media, type MediaType,
 } from './contract';
 
@@ -33,8 +33,16 @@ function mediaItem(raw: unknown, fallbackType?: unknown, fallbackId?: unknown): 
   const id = integer(Number(normalizeSimklId(isRecord(raw.ids) ? raw.ids.simkl_id ?? raw.ids.simkl : undefined))) || integer(inputId);
   const title = text(raw.display_title, 250) ?? text(raw.title, 250);
   if (!id || id < 1 || !title) return [];
+  const external = externalIds.safeParse(raw.ext_ids);
   const simkl = isRecord(raw.ratings) && isRecord(raw.ratings.simkl) ? raw.ratings.simkl.rating : undefined;
   return [{
+    ...(external.success ? { ext_ids: external.data } : {}),
+    ...(Array.isArray(raw.franchises) ? { franchises: raw.franchises.flatMap(value => {
+      const parsed = franchise.safeParse(value);
+      return parsed.success ? [parsed.data] : [];
+    }) } : {}),
+    ...(normalizedType !== 'movies' && integer(raw.total_specials) !== undefined && Number(raw.total_specials) >= 0
+      ? { total_specials: Number(raw.total_specials) } : {}),
     id, title, type: normalizedType, year: integer(raw.year), poster: posterUrl(raw.poster),
     overview: text(raw.overview, 2000), rating: rating(simkl),
     ...(integer(raw.rank) && integer(raw.rank)! > 0 ? { rank: integer(raw.rank) } : {}),
@@ -48,6 +56,8 @@ function episodeItem(raw: unknown): Episode[] {
   const imdb = isRecord(raw.ratings) && isRecord(raw.ratings.imdb) ? raw.ratings.imdb.rating : undefined;
   const votes = isRecord(raw.ratings) && isRecord(raw.ratings.imdb) ? raw.ratings.imdb.votes : undefined;
   return [{
+    ...(raw.tmdb === null ? { tmdb: null } : isRecord(raw.tmdb) && count(raw.tmdb.season) !== undefined && count(raw.tmdb.episode) !== undefined
+      ? { tmdb: { season: Number(raw.tmdb.season), episode: Number(raw.tmdb.episode) } } : {}),
     season: count(raw.season) ?? (raw.type === 'special' ? 0 : 1), number,
     ...(text(raw.title, 250) ? { title: text(raw.title, 250) } : {}),
     ...(text(raw.description, 1000) ? { description: text(raw.description, 1000) } : {}),
@@ -113,7 +123,7 @@ export function calendarData(value: unknown, type: 'tv' | 'anime', date?: unknow
     const year = integer(raw.year), season = count(episode.season), episodeNo = count(episode.episode);
     const episodeTitle = text(episode.title, 250);
     const rank = typeof raw.rank === 'number' && Number.isFinite(raw.rank) ? raw.rank : undefined;
-    return [{ id, type, title, date: raw.date.slice(0, 40), ...(year === undefined ? {} : { year }),
+    return [{ id, type, title, date: raw.date.slice(0, 40), ...(typeof raw.has_time === "boolean" ? { has_time: raw.has_time } : {}), ...(year === undefined ? {} : { year }),
       ...(season === undefined ? {} : { season }), ...(episodeNo === undefined ? {} : { episode: episodeNo }),
       ...(episodeTitle ? { episodeTitle } : {}), ...(rank === undefined ? {} : { rank }) }];
   }) };

@@ -99,6 +99,14 @@ describe('Custom Lists writes', () => {
     expect(calls.map(call => call.options.method)).toEqual(['GET']);
   });
 
+  test('personal pins need no editing rights', async () => {
+    const { calls, handlers } = fakeService(() => ({ id: 5 }));
+    for (const pinned of [true, true, false]) {
+      await handlers.get('simkl_update_custom_list')!({ list_id: 5, pinned });
+      expect(calls.at(-1)?.options).toEqual({ method: 'POST', body: { pinned } });
+    }
+  });
+
   test('partial edits send only the changed fields; tag sets are sent whole', async () => {
     const { calls, handlers } = fakeService(call => call.options.method === 'GET' ? ({ lists: [{ id: 5, type: 'regular', permissions: ['full'] }] }) : ({ id: 5 }));
     await handlers.get('simkl_update_custom_list')!({ list_id: 5, privacy: 'private', tags: [], sort: { by: 'position', direction: 'asc' } });
@@ -110,8 +118,8 @@ describe('Custom Lists writes', () => {
 
   test('create requires name and media_type and rejects media_type on edits', async () => {
     const { calls, handlers, schemas } = fakeService(() => ({ id: 9 }));
-    await handlers.get('simkl_create_custom_list')!({ name: 'Comfort', media_type: 'movies', display_number: true });
-    expect(calls[0]).toEqual({ path: '/lists', options: { method: 'POST', body: { name: 'Comfort', display_number: true, media_type: 'movies' } } });
+    await handlers.get('simkl_create_custom_list')!({ name: 'Comfort', media_type: 'movies', pinned: true, display_number: true });
+    expect(calls[0]).toEqual({ path: '/lists', options: { method: 'POST', body: { name: 'Comfort', pinned: true, display_number: true, media_type: 'movies' } } });
     const update = schemas.get('simkl_update_custom_list').inputSchema;
     expect(Object.keys(update)).not.toContain('media_type');
     expect(schemas.get('simkl_create_custom_list').inputSchema.name.safeParse(undefined).success).toBe(false);

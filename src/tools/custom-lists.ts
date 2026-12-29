@@ -63,6 +63,7 @@ const details = {
     full: z.string().optional(),
   }).strict().optional().describe('Send either key alone; the other is kept. "" clears one.'),
   note: z.string().optional().describe('Owner’s private note on the whole list. "" clears it.'),
+  pinned: z.boolean().optional().describe('Pin or unpin for yourself. Send pinned alone for a personal change on any readable list.'),
   display_number: z.boolean().optional().describe('Show rank numbers beside titles.'),
   sort: z.object({
     by: z.string().regex(/^[a-z0-9_-]{1,40}$/, 'sort token must be short lower-case letters, digits, _ or -')
@@ -136,7 +137,7 @@ export function registerCustomListTools(server: McpServer, service: CustomListsS
   }, write(args => service.createList(args)));
 
   server.registerTool('simkl_update_custom_list', {
-    description: `Edit a custom list’s details. Send only fields that change; omitted fields are kept. tags, private_tags and collaborators each REPLACE the whole set: read the list first and send the complete desired set. media_type cannot change; titles are edited with simkl_add_custom_list_items. ${BETA} ${WRITE}`,
+    description: `Edit a custom list’s details. For a personal pin or unpin send only list_id and pinned, including on recommendations. Read back via your own user lists, not the edit response. Send only fields that change; omitted fields are kept. tags, private_tags and collaborators each REPLACE the whole set: read the list first and send the complete desired set. media_type cannot change; titles are edited with simkl_add_custom_list_items. ${BETA} ${WRITE}`,
     inputSchema: {
       list_id: listId,
       name: z.string().min(1).max(255).optional(),

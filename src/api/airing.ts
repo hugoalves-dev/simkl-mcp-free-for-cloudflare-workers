@@ -14,6 +14,7 @@ interface CalendarItem extends MediaItem {
 interface CalendarEntry {
   simkl_id: number;
   date: string;
+  has_time?: boolean;
   episode?: { season?: unknown; episode?: unknown; title?: unknown } | null;
 }
 
@@ -92,6 +93,7 @@ function enrichCalendarEntry(entry: CalendarEntry, rawMetadata: unknown): Calend
     ...(typeof metadata.anime_type === 'string' && metadata.anime_type ? { anime_type: metadata.anime_type } : {}),
     ...(typeof metadata.logo === 'string' || metadata.logo === null ? { logo: metadata.logo } : {}),
     date: entry.date,
+    ...(typeof entry.has_time === "boolean" ? { has_time: entry.has_time } : {}),
     ...(episode ? { episode } : {}),
   };
 }
@@ -117,6 +119,10 @@ export async function getAiringItems(
   const seen = new Set<string>();
   let invalidEntries = 0;
   let missingMetadata = 0;
+  const home = new Intl.DateTimeFormat('en-CA', {
+    timeZone: type === 'anime' ? 'Asia/Tokyo' : 'America/New_York',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  });
   for (const payload of payloads) {
     for (const rawEntry of payload.calendar) {
       if (!isCalendarEntry(rawEntry)) {
@@ -128,7 +134,8 @@ export async function getAiringItems(
         invalidEntries++;
         continue;
       }
-      if (instant < interval.start || instant >= interval.end) continue;
+      const day = rawEntry.has_time === false ? home.format(instant) : undefined;
+      if (day ? day !== interval.day : instant < interval.start || instant >= interval.end) continue;
 
       // Current and monthly calendar files may contain the same airing.
       const key = `${rawEntry.simkl_id}:${instant}:${nonNegativeInteger(rawEntry.episode?.season) ?? ''}:${nonNegativeInteger(rawEntry.episode?.episode) ?? ''}`;
@@ -139,7 +146,7 @@ export async function getAiringItems(
       if (!isRecord(metadata) || typeof metadata.title !== 'string' || !metadata.title.trim()) {
         missingMetadata++;
       }
-      filtered.push(enrichCalendarEntry(rawEntry, metadata));
+      filtered.push(enrichCalendarEntry(day ? { ...rawEntry, date: day } : rawEntry, metadata));
     }
   }
   if (invalidEntries > 0 || missingMetadata > 0) {

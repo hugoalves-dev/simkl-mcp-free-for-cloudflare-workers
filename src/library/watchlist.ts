@@ -88,7 +88,7 @@ export function formatWatchlistItem(item: LibraryItem, type: MediaType, includeM
 
 export interface WatchlistRow { item: LibraryItem; mediaType: MediaType }
 
-export function watchlistPage(items: LibraryItems, args: Record<string, unknown>) {
+export function watchlistPage(items: LibraryItems, args: Record<string, unknown>, navOrder?: unknown) {
   const {
     type, status, title, memos, limit = DEFAULT_WATCHLIST_LIMIT, offset = 0,
     sort_by, sort_order = 'desc', watched_since, watched_only,
@@ -110,7 +110,13 @@ export function watchlistPage(items: LibraryItems, args: Record<string, unknown>
   }
 
   const normalizedTitle = typeof title === 'string' ? title.trim().toLowerCase() : '';
-  const selected = (type ? [type as MediaType] : MEDIA_TYPES).flatMap(mediaType =>
+  const orders: MediaType[][] = [
+    ['shows', 'anime', 'movies'], ['shows', 'movies', 'anime'],
+    ['anime', 'shows', 'movies'], ['anime', 'movies', 'shows'],
+    ['movies', 'shows', 'anime'], ['movies', 'anime', 'shows'],
+  ];
+  const order = typeof navOrder === 'number' && Number.isInteger(navOrder) ? orders[navOrder] : undefined;
+  const selected = (type ? [type as MediaType] : order ?? MEDIA_TYPES).flatMap(mediaType =>
     items[mediaType]
       .filter(item => !status || item.status === status)
       .filter(item => {
@@ -136,7 +142,7 @@ export function watchlistPage(items: LibraryItems, args: Record<string, unknown>
     .map(({ row }) => row);
 
   const end = (offset as number) + (limit as number);
-  return { rows: ordered.slice(offset as number, end), next: end < ordered.length ? end : undefined };
+  return { order: order ?? MEDIA_TYPES, rows: ordered.slice(offset as number, end), next: end < ordered.length ? end : undefined };
 }
 
 export function selectWatchlist(items: LibraryItems, args: Record<string, unknown>): string[] {

@@ -7,6 +7,7 @@ export interface MediaItem {
   year?: number;
   endpoint_type?: string;
   date?: string;
+  has_time?: boolean;
   ids?: { simkl_id?: number; simkl?: number; imdb?: string; slug?: string };
   ratings?: { simkl?: { rating?: number } };
   anime_type?: string;

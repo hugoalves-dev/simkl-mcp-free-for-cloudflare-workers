@@ -443,7 +443,7 @@ export function registerTools(server: McpServer, client: any, getToken: () => st
 
     registerGeneratedAppTool(
       server, hooks, 'simkl_get_show_by_id',
-      { description: 'TV show details', inputSchema: {
+      { description: 'Get tv details including official franchises. Treat top_items as previews. Open the full list only on request via simkl_get_custom_list (PRO/VIP).', inputSchema: {
       id: z.string().describe('**Simkl ID** for the item. Simkl IDs are stable, unambiguous, and the response is Cloudflare-cached by Simkl ID, so repeat lookups are very fast.  **If you only have an external ID** (IMDb, TMDB, TVDB')
     }, annotations: { readOnlyHint: true, idempotentHint: true } },
       async (args: any) => {
@@ -473,7 +473,7 @@ export function registerTools(server: McpServer, client: any, getToken: () => st
 
     registerGeneratedAppTool(
       server, hooks, 'simkl_get_movie_by_id',
-      { description: 'Movie details', inputSchema: {
+      { description: 'Get movies details including official franchises. Treat top_items as previews. Open the full list only on request via simkl_get_custom_list (PRO/VIP).', inputSchema: {
       id: z.string().describe('**Simkl ID** for the item. Simkl IDs are stable, unambiguous, and the response is Cloudflare-cached by Simkl ID, so repeat lookups are very fast.  **If you only have an external ID** (IMDb, TMDB, TVDB')
     }, annotations: { readOnlyHint: true, idempotentHint: true } },
       async (args: any) => {
@@ -503,7 +503,7 @@ export function registerTools(server: McpServer, client: any, getToken: () => st
 
     registerGeneratedAppTool(
       server, hooks, 'simkl_get_anime_by_id',
-      { description: 'Anime details', inputSchema: {
+      { description: 'Get anime details including official franchises. Treat top_items as previews. Open the full list only on request via simkl_get_custom_list (PRO/VIP). Keep anime relations separate.', inputSchema: {
       id: z.string().describe('**Simkl ID** for the item. Simkl IDs are stable, unambiguous, and the response is Cloudflare-cached by Simkl ID, so repeat lookups are very fast.  **If you only have an external ID** (IMDb, TMDB, TVDB')
     }, annotations: { readOnlyHint: true, idempotentHint: true } },
       async (args: any) => {

@@ -64,6 +64,12 @@ describe('airing MCP date schema regression', () => {
 });
 
 describe('Simkl calendar v2 payload regression', () => {
+  test('keeps a Tokyo day in the requested calendar even in California', async () => {
+    const client = { request: async () => ({ calendar: [{ simkl_id: 42, date: '2026-08-21T15:00:00Z', has_time: false }], metadata: { '42': { title: 'Day' } } }) } as any;
+    const items = await getAiringItems(client, 'anime', '22-08-2026', 'time', new Date('2026-08-22'), 'America/Los_Angeles');
+    expect(items[0]?.date).toBe('2026-08-22');
+  });
+
   test('joins entries with metadata and sorts a monthly archive by rank', async () => {
     const calls: Array<{ path: string; authorization: string }> = [];
     const warn = spyOn(console, 'warn').mockImplementation(() => {});

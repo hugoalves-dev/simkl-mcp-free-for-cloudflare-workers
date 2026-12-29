@@ -169,6 +169,7 @@ export interface CustomListDetailsInput {
   privacy?: 'public' | 'unlisted' | 'private';
   description?: { short?: string; full?: string };
   note?: string;
+  pinned?: boolean;
   display_number?: boolean;
   sort?: { by: string; direction?: 'asc' | 'desc' };
   tags?: string[];
@@ -179,7 +180,7 @@ export interface CustomListDetailsInput {
 /** Partial edits: only keys the caller supplied are sent; omitted keys are left unchanged upstream. */
 function detailsBody(input: CustomListDetailsInput): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  for (const key of ['name', 'privacy', 'description', 'note', 'display_number', 'tags', 'private_tags', 'collaborators'] as const) {
+  for (const key of ['name', 'privacy', 'description', 'note', 'pinned', 'display_number', 'tags', 'private_tags', 'collaborators'] as const) {
     if (input[key] !== undefined) body[key] = input[key];
   }
   if (input.sort !== undefined) {
@@ -262,11 +263,14 @@ export class CustomListsService {
     const id = positiveId(input.list_id, 'list_id');
     const body = detailsBody(input);
     if (Object.keys(body).length === 0) throw new CustomListInputError('Send at least one field to change; omitted fields are kept as they are');
+    if (Object.keys(body).length === 1 && 'pinned' in body) {
+      return (await this.request(`/lists/${id}`, { method: 'POST', body })).data;
+    }
     const list = await this.getWritableList(id);
     if ((list.type === 'auto' && 'sort' in body) || (list.type === 'favorite' && 'collaborators' in body)) {
       throw new CustomListInputError('This list type does not support the requested edit.');
     }
-    for (const key of Object.keys(body)) requirePermission(list, ...EDIT_PERMISSIONS[key]);
+    for (const key of Object.keys(body)) if (key !== 'pinned') requirePermission(list, ...EDIT_PERMISSIONS[key]);
     return (await this.request(`/lists/${id}`, { method: 'POST', body })).data;
   }
 
