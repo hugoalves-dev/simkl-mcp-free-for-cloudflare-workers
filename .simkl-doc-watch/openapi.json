@@ -21288,9 +21288,166 @@
         }
       }
     },
+    "/scrobble/cancel": {
+      "post": {
+        "description": "Cancels a **check-in** before it marks anything watched. Send the same item you checked in: the check-in is removed, nothing is marked watched, and the title leaves the user's \"Watching now\" on simkl.com.\n\nUse it when the user didn't really watch what your app checked in: they stopped early, or the check-in was a mistake. Without it, a check-in marks the title watched by itself once its runtime has passed.\n\nIt also clears a running or paused scrobble of the same item (from [`/scrobble/start`](/api-reference/simkl/scrobble-start) or [`/scrobble/pause`](/api-reference/simkl/scrobble-pause)), again without marking anything watched.\n\n- **Exactly that item.** A movie, or a show plus `episode` (`season` and `number`, or the episode's `ids`), like the other scrobble calls. Nothing else is touched.\n- **`201`** `{\"id\": 0, \"action\": \"cancel\", \"progress\": 0}` when it removed something. `playback` in [`/sync/activities`](/api-reference/simkl/get-activities) moves.\n- **`409`** with `error: \"empty\"` when that item has nothing running, paused or checked in, including a different title or a different episode of the show that is playing. Nothing changes, so it is safe to retry.\n\n#### Cancel or delete a playback?\n\n| | `POST /scrobble/cancel` | [`DELETE /sync/playback/{id}`](/api-reference/simkl/delete-playback) |\n| --- | --- | --- |\n| You send | The item (movie, or show + episode) | The playback's `id` |\n| Removes | A check-in, a running scrobble or a paused playback of that item | A saved (paused) playback |\n| Get the ID from | Not needed | [`GET /sync/playback`](/api-reference/simkl/get-playback-sessions) |\n| Nothing to remove | `409 empty` | `404 empty` |\n\nUse cancel when the user is still in front of what you checked in or started, and you know the item. Use delete when you list the user's saved playbacks and they remove one. Neither marks anything watched.\n",
+        "operationId": "post-scrobble-cancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ClientIdQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AppNameQuery"
+          },
+          {
+            "$ref": "#/components/parameters/AppVersionQuery"
+          },
+          {
+            "$ref": "#/components/parameters/UserAgentHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": {
+                "cancel_episode": {
+                  "summary": "Cancel an episode check-in",
+                  "value": {
+                    "episode": {
+                      "number": 1,
+                      "season": 2
+                    },
+                    "show": {
+                      "ids": {
+                        "simkl": 1411674
+                      }
+                    }
+                  }
+                },
+                "cancel_movie": {
+                  "summary": "Cancel a movie check-in",
+                  "value": {
+                    "movie": {
+                      "ids": {
+                        "simkl": 53170
+                      }
+                    }
+                  }
+                }
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ScrobbleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "examples": {
+                  "cancel_episode": {
+                    "summary": "Cancel an episode check-in",
+                    "value": {
+                      "action": "cancel",
+                      "id": 0,
+                      "progress": 0
+                    }
+                  },
+                  "cancel_movie": {
+                    "summary": "Cancel a movie check-in",
+                    "value": {
+                      "action": "cancel",
+                      "id": 0,
+                      "progress": 0
+                    }
+                  }
+                },
+                "schema": {
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "cancel"
+                      ],
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Always `0`.",
+                      "type": "integer"
+                    },
+                    "progress": {
+                      "description": "Always `0`.",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "action",
+                    "progress"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The check-in (or running or paused scrobble) of that item was removed. Nothing was marked watched."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409,
+                  "error": "empty",
+                  "message": "This item has no active or paused playback"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "That item has nothing running, paused or checked in. Nothing changed."
+          },
+          "412": {
+            "$ref": "#/components/responses/ClientIdFailed"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": [],
+            "clientId": []
+          },
+          {
+            "bearerAuth": [],
+            "simklApiKey": []
+          }
+        ],
+        "summary": "Cancel a check-in",
+        "tags": [
+          "Scrobble"
+        ],
+        "x-mint": {
+          "href": "/api-reference/simkl/scrobble-cancel",
+          "metadata": {
+            "sidebarTitle": "Cancel"
+          }
+        }
+      }
+    },
     "/scrobble/checkin": {
       "post": {
-        "description": "A **fire-and-forget version of [`/scrobble/start`](/api-reference/simkl/scrobble-start)**. Same effect on the user's [dashboard](https://simkl.com/) — the title appears in the **\"Watching now\"** widget with an animated, runtime-extrapolated progress bar — but you don't need to follow up with `pause` / `stop` events. Simkl computes progress server-side from `(now − checkin time) ÷ runtime`; when that reaches 100%, the title is auto-marked watched.\n\n> **Auto-completion timing:** Once the computed progress reaches 100%, marking the item as watched can take anywhere from **0 to 2 minutes**. Some check-ins finalize instantly; others sit at 100% briefly while the background worker picks them up. Don't treat the delay as a failure — if you need to know exactly when it lands, check [`GET /sync/activities`](/api-reference/simkl/get-activities) after the runtime expires; when the relevant `completed` / `watching` timestamp bumps, refresh via [`GET /sync/all-items/{type}/{status}?date_from=…`](/api-reference/simkl/get-all-items). That's the same incremental loop documented in the [Sync guide](/guides/sync) — no extra calls beyond what a normal sync would already do.\n\nThe user can browse and clean up active check-ins at the [Playback progress manager](https://simkl.com/my/history/playback-progress-manager/).\n\n#### When to use checkin vs the start / pause / stop loop\n\n| Situation | Use |\n|---|---|\n| You have real player events (play / pause / stop) and want exact progress | [`/scrobble/start`](/api-reference/simkl/scrobble-start) → [`/pause`](/api-reference/simkl/scrobble-pause) → [`/stop`](/api-reference/simkl/scrobble-stop) loop |\n| You can't reliably hook into pause / stop (some embedded players, casting flows, hardware AV-out, social \"I'm watching this\" buttons) | `checkin` |\n| You just want to record a watch after the fact, no live status | [`POST /sync/history`](/api-reference/simkl/add-to-history) |\n\n#### Seek and scrub behavior\n\nNo progress to update — the user can scrub or seek freely after check-in. The server's runtime extrapolation doesn't track real player position, so a user who checks in and then walks away is also auto-marked watched at the calculated runtime expiry. That's a feature, not a bug, for fire-and-forget integrations.\n\n> **Note:** A 20-second per-user lock collision returns HTTP `400` with `RATE_LIMIT`, not `429` — the lock failure is treated as a malformed request from a duplicate-fire client.\n\n<Card title=\"Scrobble guide — full walkthrough\" icon=\"play\" href=\"/guides/scrobble\" horizontal>\n Real-time playback tracking — `/start`, `/pause`, `/stop` lifecycle, paused-playback resumption across devices, when scrobble auto-completes, and the difference between `/scrobble/checkin` (fire-and-forget) and `/scrobble/start` (active tracking).\n</Card>\n\nAlternative to `episode.season` + `episode.number`: pass `episode.ids` with `tvdb` or `anidb` to identify the exact episode by external episode ID. Useful for media-server integrations that have a TVDB or AniDB episode ID but not the season/number mapping. (Episode-level `imdb` and `tmdb` IDs are **not** accepted — those exist only at the show/movie level. Use the `show`/`anime` object's `ids` for those.) If both forms are sent, `episode.ids` takes precedence.\n\n<Tip>\n**Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).\n</Tip>\n\n#### Rewatches\n\n**`?allow_rewatch=yes` is supported here.** Send it when the user explicitly asked to log a rewatch and the account is Simkl PRO / VIP.\n\nIt works differently from [`/scrobble/stop`](/api-reference/simkl/scrobble-stop), because a check-in marks nothing watched at request time. The opt-in is **stored on the check-in** and applied later, when the check-in matures into a watch at the end of the item's runtime. Consequences:\n\n- **The response carries no `rewatch_id` / `rewatch_status`.** Nothing has happened yet. To see the result, read the sessions back from [`GET /sync/all-items?allow_rewatch=yes`](/api-reference/simkl/get-all-items).\n- **The PRO / VIP check happens now, not later.** A user who is PRO at check-in still gets the rewatch when it matures, even if the plan lapses in between.\n- **You cannot change your mind.** The flag is fixed once the check-in is recorded. Deleting the playback before it matures cancels the whole check-in, rewatch included.\n\nOne side effect worth knowing: the flag also reaches the auto-scrobble of the user's *previous* outstanding playback, which may be a different title. See the [Rewatches guide](/guides/rewatches).",
+        "description": "A **fire-and-forget version of [`/scrobble/start`](/api-reference/simkl/scrobble-start)**. Same effect on the user's [dashboard](https://simkl.com/) — the title appears in the **\"Watching now\"** widget with an animated, runtime-extrapolated progress bar — but you don't need to follow up with `pause` / `stop` events. Simkl computes progress server-side from `(now − checkin time) ÷ runtime`; when that reaches 100%, the title is auto-marked watched.\n\n> **Auto-completion timing:** Once the computed progress reaches 100%, marking the item as watched can take anywhere from **0 to 2 minutes**. Some check-ins finalize instantly; others sit at 100% briefly while the background worker picks them up. Don't treat the delay as a failure — if you need to know exactly when it lands, check [`GET /sync/activities`](/api-reference/simkl/get-activities) after the runtime expires; when the relevant `completed` / `watching` timestamp bumps, refresh via [`GET /sync/all-items/{type}/{status}?date_from=…`](/api-reference/simkl/get-all-items). That's the same incremental loop documented in the [Sync guide](/guides/sync) — no extra calls beyond what a normal sync would already do.\n\nThe user can browse and clean up active check-ins at the [Playback progress manager](https://simkl.com/my/history/playback-progress-manager/).\n\n#### When to use checkin vs the start / pause / stop loop\n\n| Situation | Use |\n|---|---|\n| You have real player events (play / pause / stop) and want exact progress | [`/scrobble/start`](/api-reference/simkl/scrobble-start) → [`/pause`](/api-reference/simkl/scrobble-pause) → [`/stop`](/api-reference/simkl/scrobble-stop) loop |\n| You can't reliably hook into pause / stop (some embedded players, casting flows, hardware AV-out, social \"I'm watching this\" buttons) | `checkin` |\n| You just want to record a watch after the fact, no live status | [`POST /sync/history`](/api-reference/simkl/add-to-history) |\n\n#### Seek and scrub behavior\n\nNo progress to update — the user can scrub or seek freely after check-in. The server's runtime extrapolation doesn't track real player position, so a user who checks in and then walks away is also auto-marked watched at the calculated runtime expiry. That's a feature, not a bug, for fire-and-forget integrations.\n\n> **Note:** A 20-second per-user lock collision returns HTTP `400` with `RATE_LIMIT`, not `429` — the lock failure is treated as a malformed request from a duplicate-fire client.\n\n<Card title=\"Scrobble guide — full walkthrough\" icon=\"play\" href=\"/guides/scrobble\" horizontal>\n Real-time playback tracking — `/start`, `/pause`, `/stop` lifecycle, paused-playback resumption across devices, when scrobble auto-completes, and the difference between `/scrobble/checkin` (fire-and-forget) and `/scrobble/start` (active tracking).\n</Card>\n\nAlternative to `episode.season` + `episode.number`: pass `episode.ids` with `tvdb` or `anidb` to identify the exact episode by external episode ID. Useful for media-server integrations that have a TVDB or AniDB episode ID but not the season/number mapping. (Episode-level `imdb` and `tmdb` IDs are **not** accepted — those exist only at the show/movie level. Use the `show`/`anime` object's `ids` for those.) If both forms are sent, `episode.ids` takes precedence.\n\n<Tip>\n**Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).\n</Tip>\n\n#### Rewatches\n\n**`?allow_rewatch=yes` is supported here.** Send it when the user explicitly asked to log a rewatch and the account is Simkl PRO / VIP.\n\nIt works differently from [`/scrobble/stop`](/api-reference/simkl/scrobble-stop), because a check-in marks nothing watched at request time. The opt-in is **stored on the check-in** and applied later, when the check-in matures into a watch at the end of the item's runtime. Consequences:\n\n- **The response carries no `rewatch_id` / `rewatch_status`.** Nothing has happened yet. To see the result, read the sessions back from [`GET /sync/all-items?allow_rewatch=yes`](/api-reference/simkl/get-all-items).\n- **The PRO / VIP check happens now, not later.** A user who is PRO at check-in still gets the rewatch when it matures, even if the plan lapses in between.\n- **You cannot change your mind.** The flag is fixed once the check-in is recorded. Deleting the playback before it matures cancels the whole check-in, rewatch included.\n\nOne side effect worth knowing: the flag also reaches the auto-scrobble of the user's *previous* outstanding playback, which may be a different title. See the [Rewatches guide](/guides/rewatches).\n\n**Changed your mind?** Send the same item to [`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel) before the runtime passes: the check-in is removed and nothing is marked watched.",
         "operationId": "post-scrobble-checkin",
         "parameters": [
           {
@@ -31181,7 +31338,7 @@
     },
     "/sync/playback/{id}": {
       "delete": {
-        "description": "Removes a saved playback session by its `id`. **HTTP method is `DELETE`** — using `POST` or `GET` against this URL will not delete and will instead hit the list handler. Get the IDs from [`GET /sync/playback/{type}`](/api-reference/simkl/get-playback-sessions).\n\n#### Possible responses\n\n| Status | `error` | When |\n|---|---|---|\n| `204` | — | Session deleted. |\n| `404` | `empty` | The `id` is numeric but does not match any playback session for this user. |\n| `404` | `url_failed` | The `id` segment is missing, `0`, or non-numeric (e.g. `notanumber`, `abc123`). |\n\n<Warning>\n**Use `DELETE` and pass a real positive integer id.** Calling `POST` or `GET /sync/playback/<id>` does **not** delete anything — non-`DELETE` requests to this URL return the user's paused-playback list instead, the same shape as [`GET /sync/playback`](/api-reference/simkl/get-playback-sessions). Always explicitly send `DELETE`, and pass an `id` you got from [`GET /sync/playback/{type}`](/api-reference/simkl/get-playback-sessions). `DELETE /sync/playback/0`, `DELETE /sync/playback` (no id), and `DELETE /sync/playback/<non-numeric>` all return `404 url_failed`.\n</Warning>\n\n<Card title=\"Scrobble guide — full walkthrough\" icon=\"play\" href=\"/guides/scrobble\" horizontal>\n Real-time playback tracking — `/start`, `/pause`, `/stop` lifecycle, paused-playback resumption across devices, when scrobble auto-completes, and the difference between `/scrobble/checkin` (fire-and-forget) and `/scrobble/start` (active tracking).\n</Card>",
+        "description": "Removes a saved playback session by its `id`. **HTTP method is `DELETE`** — using `POST` or `GET` against this URL will not delete and will instead hit the list handler. Get the IDs from [`GET /sync/playback/{type}`](/api-reference/simkl/get-playback-sessions).\n\n#### Possible responses\n\n| Status | `error` | When |\n|---|---|---|\n| `204` | — | Session deleted. |\n| `404` | `empty` | The `id` is numeric but does not match any playback session for this user. |\n| `404` | `url_failed` | The `id` segment is missing, `0`, or non-numeric (e.g. `notanumber`, `abc123`). |\n\n<Warning>\n**Use `DELETE` and pass a real positive integer id.** Calling `POST` or `GET /sync/playback/<id>` does **not** delete anything — non-`DELETE` requests to this URL return the user's paused-playback list instead, the same shape as [`GET /sync/playback`](/api-reference/simkl/get-playback-sessions). Always explicitly send `DELETE`, and pass an `id` you got from [`GET /sync/playback/{type}`](/api-reference/simkl/get-playback-sessions). `DELETE /sync/playback/0`, `DELETE /sync/playback` (no id), and `DELETE /sync/playback/<non-numeric>` all return `404 url_failed`.\n</Warning>\n\n<Card title=\"Scrobble guide — full walkthrough\" icon=\"play\" href=\"/guides/scrobble\" horizontal>\n Real-time playback tracking — `/start`, `/pause`, `/stop` lifecycle, paused-playback resumption across devices, when scrobble auto-completes, and the difference between `/scrobble/checkin` (fire-and-forget) and `/scrobble/start` (active tracking).\n</Card>\n\nTo remove a check-in or a running scrobble, which have no saved playback to list, send the item to [`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel) instead.",
         "operationId": "delete-sync-playback-id",
         "parameters": [
           {

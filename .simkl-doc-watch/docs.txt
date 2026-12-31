@@ -5179,6 +5179,7 @@ The "Now Watching" banner on the user dashboard, fed by [`/scrobble/start`](/api
 | [`POST /scrobble/pause`](/api-reference/simkl/scrobble-pause) | Saves the current `progress` so the user can resume later. |
 | [`POST /scrobble/stop`](/api-reference/simkl/scrobble-stop) | Ends the session. With `progress` ≥ 80% (or your [`min_progress`](/guides/scrobble#change-the-80-threshold)), marks the item watched; below that, the session is kept as a resumable pause. The only endpoint that accepts [`?allow_rewatch=yes`](#rewatches). |
 | [`POST /scrobble/checkin`](/api-reference/simkl/scrobble-checkin) | Like [`start`](/api-reference/simkl/scrobble-start), but Simkl **auto-marks the item watched when its computed progress reaches 100%** based on the item's runtime — no further calls needed from your app. Use this when you can't reliably hook into stop events. |
+| [`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel) | Cancels a check-in before it marks anything watched. It also clears a running or paused scrobble of the same item. Nothing is marked watched. |
 
 > [!NOTE]
 >
@@ -5209,7 +5210,7 @@ Progress drives every transition. The 80% threshold is the only "magic number" y
 
 * **Two ways to mark something watched.** Either drive [`start`](/api-reference/simkl/scrobble-start) → [`stop`](/api-reference/simkl/scrobble-stop) ≥ 80% yourself, or fire [`checkin`](/api-reference/simkl/scrobble-checkin) once and let Simkl auto-complete from the item's runtime.
 * **`progress` is required for [`start`](/api-reference/simkl/scrobble-start) / [`pause`](/api-reference/simkl/scrobble-pause) / [`stop`](/api-reference/simkl/scrobble-stop)** (defaults to `0` if you omit it). On [`checkin`](/api-reference/simkl/scrobble-checkin) it is silently dropped server-side.
-* **`simkl` ID alone is enough** for any of the four endpoints. Title + year + extra IDs help when you don't have a `simkl` ID and need Simkl's matcher to find the item.
+* **`simkl` ID alone is enough** for any of the scrobble endpoints. Title + year + extra IDs help when you don't have a `simkl` ID and need Simkl's matcher to find the item.
 
 ### Typical flow
 
@@ -5950,6 +5951,8 @@ Removes a saved playback session by its `id`. **HTTP method is `DELETE`** — us
 <Card title="Scrobble guide — full walkthrough" icon="play" href="/guides/scrobble" horizontal>
  Real-time playback tracking — `/start`, `/pause`, `/stop` lifecycle, paused-playback resumption across devices, when scrobble auto-completes, and the difference between `/scrobble/checkin` (fire-and-forget) and `/scrobble/start` (active tracking).
 </Card>
+
+To remove a check-in or a running scrobble, which have no saved playback to list, send the item to [`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel) instead.
 
 # Edit watch dates
 Source: https://api.simkl.org/api-reference/simkl/edit-history-dates
@@ -7853,6 +7856,32 @@ Status: **201 Created**.
 **Which IDs can I send/expect?** All accepted input identifiers and the keys you'll see echoed back in responses are listed at [**Standard media objects → Supported ID keys**](/conventions/standard-media-objects#supported-id-keys). Send every ID you have on writes — Simkl picks the first that resolves and ignores the rest. Reminder: `slug` is **response-only** (never send it on a request).
 </Tip>
 
+# Cancel a check-in
+Source: https://api.simkl.org/api-reference/simkl/scrobble-cancel
+
+/openapi.json post /scrobble/cancel
+Cancels a **check-in** before it marks anything watched. Send the same item you checked in: the check-in is removed, nothing is marked watched, and the title leaves the user's "Watching now" on simkl.com.
+
+Use it when the user didn't really watch what your app checked in: they stopped early, or the check-in was a mistake. Without it, a check-in marks the title watched by itself once its runtime has passed.
+
+It also clears a running or paused scrobble of the same item (from [`/scrobble/start`](/api-reference/simkl/scrobble-start) or [`/scrobble/pause`](/api-reference/simkl/scrobble-pause)), again without marking anything watched.
+
+- **Exactly that item.** A movie, or a show plus `episode` (`season` and `number`, or the episode's `ids`), like the other scrobble calls. Nothing else is touched.
+- **`201`** `{"id": 0, "action": "cancel", "progress": 0}` when it removed something. `playback` in [`/sync/activities`](/api-reference/simkl/get-activities) moves.
+- **`409`** with `error: "empty"` when that item has nothing running, paused or checked in, including a different title or a different episode of the show that is playing. Nothing changes, so it is safe to retry.
+
+#### Cancel or delete a playback?
+
+| | `POST /scrobble/cancel` | [`DELETE /sync/playback/{id}`](/api-reference/simkl/delete-playback) |
+| --- | --- | --- |
+| You send | The item (movie, or show + episode) | The playback's `id` |
+| Removes | A check-in, a running scrobble or a paused playback of that item | A saved (paused) playback |
+| Get the ID from | Not needed | [`GET /sync/playback`](/api-reference/simkl/get-playback-sessions) |
+| Nothing to remove | `409 empty` | `404 empty` |
+
+Use cancel when the user is still in front of what you checked in or started, and you know the item. Use delete when you list the user's saved playbacks and they remove one. Neither marks anything watched.
+
+
 # Check-in
 Source: https://api.simkl.org/api-reference/simkl/scrobble-checkin
 
@@ -7898,6 +7927,8 @@ It works differently from [`/scrobble/stop`](/api-reference/simkl/scrobble-stop)
 - **You cannot change your mind.** The flag is fixed once the check-in is recorded. Deleting the playback before it matures cancels the whole check-in, rewatch included.
 
 One side effect worth knowing: the flag also reaches the auto-scrobble of the user's *previous* outstanding playback, which may be a different title. See the [Rewatches guide](/guides/rewatches).
+
+**Changed your mind?** Send the same item to [`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel) before the runtime passes: the check-in is removed and nothing is marked watched.
 
 # Pause
 Source: https://api.simkl.org/api-reference/simkl/scrobble-pause
@@ -12612,6 +12643,16 @@ What's new across the Simkl API and these docs.
 For broader Simkl product news — apps, features, releases — follow [**@Simkl**](https://twitter.com/Simkl) on X.
 
 Use the **filter** in the right rail to narrow this changelog by tag.
+
+**2026-12-30**
+
+Cancel a check-in
+
+New feature
+
+**Cancel a check-in**
+
+[`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel) removes a check-in before it marks anything watched. Send the same item you checked in. It also clears a running or paused scrobble of that item. When the item has nothing checked in or playing, it answers `409` and changes nothing.
 
 **2026-12-21**
 
@@ -18479,6 +18520,7 @@ Four endpoints. The 80% threshold is the only "magic number" you have to remembe
 | **[`pause`](/api-reference/simkl/scrobble-pause)** | User pauses | Saves current `progress`. The session is resumable from any device on the same account. |
 | **[`stop`](/api-reference/simkl/scrobble-stop)** | User stops or playback ends | `progress ≥ 80` → marked **watched**. `progress < 80` → kept as a **saved playback** (resumable later). 80 is the default — see [`min_progress`](#change-the-80-threshold). |
 | **[`checkin`](/api-reference/simkl/scrobble-checkin)** | Fire-and-forget alternative | One call, no progress tracking. Server auto-completes shortly after the item's runtime expiry — typically within \~2 minutes. |
+| **[`cancel`](/api-reference/simkl/scrobble-cancel)** | The user didn't really watch it | Removes a check-in, or a running or paused scrobble, of that item. Nothing is marked watched. |
 
 > [!TIP]
 >
@@ -19015,6 +19057,8 @@ This is why episodes the user marks watched on a Plex/TVDB-style player and on a
 > Pick [`checkin`](/api-reference/simkl/scrobble-checkin) when (a) you can detect that playback **began** but (b) you cannot reliably catch the stop — e.g. embedded players, casting flows, browser extensions where the page may close without a clean event. Simkl extrapolates progress from start time + runtime and auto-marks the item watched at 100%. You can still call [`/scrobble/stop`](/api-reference/simkl/scrobble-stop) later to override the auto-completion if you do catch a stop event.
 >
 > **Auto-completion timing:** When the computed progress reaches 100%, the title is auto-marked watched **shortly after** — typically within \~2 minutes. The delay is normal and consistent across all checkin sessions.
+>
+> **Undo a check-in** with [`POST /scrobble/cancel`](/api-reference/simkl/scrobble-cancel). Send the same item before the runtime passes. The check-in is removed and nothing is marked watched. If that item has nothing checked in or playing, you get `409` and nothing changes.
 
 > [accordion] Anime episode numbering
 >
