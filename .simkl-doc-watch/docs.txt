@@ -5652,7 +5652,7 @@ Logging a rewatch needs `?allow_rewatch=yes` on the URL **and** a Simkl PRO or V
 
 The response carries `rewatch_id` and `rewatch_status` in `added.statuses[].response`, and a newly created session counts in `added.movies` / `added.shows`. Send that `rewatch_id` on later writes to keep adding to the same session. `rewatch_status` sets the session's state — `active`, `closed`, or for movies `completed`; on a show `completed` is stored as `closed`, because only a session covering every aired episode becomes `completed`. On a show, a state change sent without episodes also needs `is_rewatch: true`, or the server never reaches the session.
 
-**Two days apart.** A movie rewatch dated within 2 days of the original watch or of an earlier rewatch is ignored. So is an episode dated before its original watch, or within 2 days of it or of the same episode in another session. Ignored rewatches don't create a session and don't count in `added`.
+**Two days apart.** A rewatch dated before the original watch is ignored, for movies and episodes alike. So is one dated within 2 days of the original watch, or of another watch of the same movie or episode. Ignored rewatches don't create a session and don't count in `added`. The ["Very long time ago"](/conventions/dates#very-long-time-ago) placeholder (any time on 1970-01-01) is not a real date, so these rules don't apply to it: a rewatch sent with it is recorded, and an original watch saved with it is never compared.
 
 <Warning>
 **On show and anime rewatch writes, `response.status` is currently a number** — `1` watching, `2` plantowatch, `3` completed, `4` dropped, `5` hold — instead of the string every other write returns. Accept both.
@@ -5980,7 +5980,7 @@ Titles are matched by their IDs exactly as on `POST /sync/history`. A flat `epis
 
 ISO 8601 in UTC, e.g. `2024-04-04T10:00:00Z`. A date in the future is saved as now. Sending the date a title already has counts as updated.
 
-**"Very long time ago".** When the user doesn't remember when they watched something, send `1970-01-01T00:00:01Z`, the ["Very long time ago"](/conventions/dates#very-long-time-ago) placeholder, as a movie's or an episode's `watched_at`, in the main watch or in a rewatch session. It also works as `added_at`, on a title or a rewatch session. Any date on 1970-01-01 or 1970-01-02 is saved as the placeholder, and [`/sync/all-items`](/api-reference/simkl/get-all-items) returns it as `1970-01-01T00:00:01Z` in `last_watched_at` and `added_to_watchlist_at`.
+**"Very long time ago".** When the user doesn't remember when they watched something, send `1970-01-01T00:00:01Z`, the ["Very long time ago"](/conventions/dates#very-long-time-ago) placeholder, as a movie's or an episode's `watched_at`, in the main watch or in a rewatch session. It also works as `added_at`, on a title or a rewatch session. Any time on 1970-01-01 is saved as the placeholder, and [`/sync/all-items`](/api-reference/simkl/get-all-items) returns it as `1970-01-01T00:00:01Z` in `last_watched_at` and `added_to_watchlist_at`.
 
 #### Rewatch rules
 
@@ -18243,7 +18243,9 @@ A session is in exactly one of three states. For TV / anime, `completed` is **se
 
 ## The 2-day gap
 
-Any two watch events on the **same item** (movie or individual episode) must be at least 2 days apart, or the second write is ignored — no session is created and nothing counts in `added`. An episode rewatch dated before the original watch is ignored too. *It's a rewatch, not a rewind* 😄.
+Any two watch events on the **same item** (movie or individual episode) must be at least 2 days apart, or the second write is ignored — no session is created and nothing counts in `added`. A rewatch dated before the original watch is ignored too, for movies and episodes alike. *It's a rewatch, not a rewind* 😄.
+
+The ["Very long time ago"](/conventions/dates#very-long-time-ago) placeholder (`1970-01-01T00:00:01Z`, or any time on 1970-01-01) is not a real date, so these rules don't apply to it. A rewatch sent with it is recorded whatever the date of the original watch, and an original watch saved with it is never compared.
 
 The gap is **per-item**, not per-show. Watching S1E1 on Monday and S1E2 on Tuesday is fine — those are different items. The rule only fires when the *same* episode is written twice within 48h.
 
